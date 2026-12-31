@@ -4432,612 +4432,1085 @@ function populateFilterOptions(){
   if(!genreSel || !yearSel) return;
   const curGenre = genreSel.value;
   const curYear = yearSel.value;
-
+  const pool = getAllVisibleCatalog();
   const genres = new Set();
   const years = new Set();
-  for(const m of getAllVisibleCatalog()){
+
+  for(const m of pool){
     String(m.genres || "").split("·").map(g => g.trim()).filter(Boolean).forEach(g => genres.add(g));
     const y = String(m.releaseYear || (m.releaseDate || "").slice(0, 4) || "").trim();
     if(y) years.add(y);
   }
 
-  genreSel.innerHTML = `<option value="">Todos os gêneros</option>` + [...genres].sort((a, b) => a.localeCompare(b, "pt-BR")).map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
+  genreSel.innerHTML = `<option value="">Todos os gêneros</option>` + [...genres].sort().map(g => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join("");
   yearSel.innerHTML = `<option value="">Todos os anos</option>` + [...years].sort((a, b) => b.localeCompare(a)).map(y => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`).join("");
-  genreSel.value = curGenre;
-  yearSel.value = curYear;
+  if([...genreSel.options].some(o => o.value === curGenre)) genreSel.value = curGenre;
+  if([...yearSel.options].some(o => o.value === curYear)) yearSel.value = curYear;
 }
 
-function applyFiltersAndSort(items, q = ""){
+function applyFiltersAndSort(list){
   const { genre, year, sort } = getFilterState();
-  const nq = q.trim().toLowerCase();
-  let list = uniqueItems(items).filter(m => {
-    const title = getDisplayTitle(m);
-    const matchQ = !nq || title.toLowerCase().includes(nq) || (m.originalTitle || "").toLowerCase().includes(nq) || (m.description || "").toLowerCase().includes(nq) || (m.genres || "").toLowerCase().includes(nq);
-    const matchG = !genre || String(m.genres || "").toLowerCase().includes(genre.toLowerCase());
-    const itemY = String(m.releaseYear || (m.releaseDate || "").slice(0, 4) || "");
-    const matchY = !year || itemY === year;
-    return matchQ && matchG && matchY;
-  });
-
-  if(sort === "rating") list.sort((a, b) => Number(b.voteAverage || 0) - Number(a.voteAverage || 0));
-  else if(sort === "year_desc") list.sort((a, b) => String(b.releaseDate || b.releaseYear || "").localeCompare(String(a.releaseDate || a.releaseYear || "")));
-  else if(sort === "title_asc") list.sort((a, b) => getDisplayTitle(a).localeCompare(getDisplayTitle(b), "pt-BR"));
-  return list;
-}
-
-function renderSearchSuggestions(){
-  const box = $("searchSuggestions");
-  if(!box) return;
-  const q = $("search").value.trim().toLowerCase();
-  if(!q || activePage === "buscar"){ box.classList.add("hidden"); box.innerHTML = ""; return; }
-  const matches = getAllVisibleCatalog().filter(m => getDisplayTitle(m).toLowerCase().includes(q) || (m.originalTitle || "").toLowerCase().includes(q) || (m.genres || "").toLowerCase().includes(q)).slice(0, 6);
-  if(!matches.length){ box.classList.add("hidden"); box.innerHTML = ""; return; }
-  box.innerHTML = matches.map(m => {
-    const title = getDisplayTitle(m);
-    return `<div class="suggestion-item" data-sugg-id="${escapeHtml(m.id)}">
-      <img src="${escapeHtml(m.coverUrl || m.backdropUrl || "")}" alt="${escapeHtml(title)}" onerror="this.style.opacity='.2'">
-      <div><strong style="display:block;font-size:13px">${escapeHtml(title)}</strong><small class="muted">${escapeHtml(getEffectiveCategory(m))}${m.releaseYear ? ` · ${escapeHtml(m.releaseYear)}` : ""}</small></div>
-    </div>`;
-  }).join("");
-  box.classList.remove("hidden");
-  box.querySelectorAll("[data-sugg-id]").forEach(el => {
-    el.onclick = () => { box.classList.add("hidden"); openDetail(el.dataset.suggId, true, "modal"); };
-  });
+  let out = [...list];
+  if(genre){
+    const gl = genre.toLowerCase();
+    out = out.filter(m => String(m.genres || "").toLowerCase().includes(gl));
+  }
+  if(year){
+    out = out.filter(m => String(m.releaseYear || (m.releaseDate || "").slice(0, 4) || "") === year);
+  }
+  if(sort === "rating") out.sort((a, b) => Number(b.voteAverage || 0) - Number(a.voteAverage || 0));
+  else if(sort === "year_desc") out.sort((a, b) => String(b.releaseDate || b.releaseYear || "").localeCompare(String(a.releaseDate || a.releaseYear || "")));
+  else if(sort === "title_asc") out.sort((a, b) => getDisplayTitle(a).localeCompare(getDisplayTitle(b), "pt-BR"));
+  return out;
 }
 
 function renderCatalog(){
-  const c = $("catalog");
-  const q = $("search").value.trim();
+  updateFilterBarVisibility();
+  const q = $("search").value.trim().toLowerCase();
+  const visibleCatalog = getAllVisibleCatalog();
   const { genre, year, sort } = getFilterState();
-  const hasActiveFilter = Boolean(q || genre || year || sort !== "relevance");
+  const hasActiveFilter = !!(q || genre || year || sort !== "relevance");
 
-  if(activeProfile?.isKids){
-    const kidsList = uniqueItems([
-      ...movies.filter(m => !String(m.id).startsWith("tmdb_") && (m.category === "Kids" || m.category === "Séries Kids") && isItemKidsSafe(m)),
-      ...tmdbKidsMovies
-    ]).filter(isItemKidsSafe);
-
-    if(hasActiveFilter){
-      const filteredKids = applyFiltersAndSort(kidsList, q);
-      c.innerHTML = `<div class="rowhead"><h2>Catálogo Kids${q ? ` · "${escapeHtml(q)}"` : ""}</h2><span>${filteredKids.length} títulos</span></div>
-        ${filteredKids.length ? `<div class="grid">${filteredKids.map(card).join("")}</div>` : '<div class="empty">Nenhum título infantil encontrado.</div>'}`;
-      bindOpeners(c);
-      hydrateGridCardsMedia(c);
-      return;
-    }
-
-    const bannerCandidates = kidsList.filter(x => x.backdropUrl || x.coverUrl);
-    if(!homeBannerItem || !bannerCandidates.some(x => x.id === homeBannerItem.id)){
-      homeBannerItem = pickRandom(bannerCandidates) || kidsList[0] || null;
-    }
-    const contKids = getContinueWatchingList();
-    const contMap = Object.fromEntries(contKids.map(x => [x.movie.id, x.pct]));
-
-    c.innerHTML = (homeBannerItem ? renderTopHomeBanner(homeBannerItem) : "")
-      + (contKids.length ? publishedRow("Continuar assistindo", "Seu progresso infantil", contKids.map(x => x.movie), { pctMap: contMap }) : "")
-      + publishedRow("Filmes e animações Kids", "Conteúdo infantil liberado", kidsList);
-    bindOpeners(c);
-    if(homeBannerItem){
-      const bTitle = getDisplayTitle(homeBannerItem);
-      $("bannerInfoBtn")?.addEventListener("click", () => openDetail(homeBannerItem.id, true, "modal"));
-      $("bannerWatchBtn")?.addEventListener("click", () => {
-        const target = getPlayableTargetForItem(homeBannerItem);
-        if(target) openPlayer(target.id, target.episode);
-        else openDetail(homeBannerItem.id, true, "modal");
-      });
-      hydrateHeroBannerMedia(homeBannerItem, bTitle);
-    }
-    hydrateCatalogRowMedia(c);
-    return;
-  }
-
-  if(activePage === "buscar" || q){
-    const filtered = applyFiltersAndSort(getAllVisibleCatalog(), q);
-    c.innerHTML = `<div class="rowhead"><h2>${q ? `Resultados para "${escapeHtml(q)}"` : "Buscar no catálogo"}</h2><span>${filtered.length} títulos</span></div>
-      ${filtered.length ? `<div class="grid">${filtered.map(card).join("")}</div>` : '<div class="empty">Nenhum título encontrado com os filtros atuais.</div>'}`;
-    bindOpeners(c);
-    hydrateGridCardsMedia(c);
+  if(activePage === "buscar" || hasActiveFilter){
+    const matched = visibleCatalog.filter(m => {
+      if(!q) return true;
+      return getDisplayTitle(m).toLowerCase().includes(q)
+        || (m.title || "").toLowerCase().includes(q)
+        || (m.originalTitle || "").toLowerCase().includes(q)
+        || (m.description || "").toLowerCase().includes(q)
+        || (m.genres || "").toLowerCase().includes(q)
+        || getEffectiveCategory(m).toLowerCase().includes(q);
+    });
+    const filtered = applyFiltersAndSort(matched);
+    $("catalog").innerHTML = `<div class="rowhead"><h2>${q ? `Resultados para "${escapeHtml($("search").value.trim())}"` : "Explorar títulos"}</h2><span class="muted">${filtered.length} encontrados</span></div>
+      ${filtered.length ? `<div class="grid">${filtered.map(card).join("")}</div>` : `<div class="empty">Nenhum título encontrado com esses critérios.</div>`}`;
+    bindOpeners($("catalog"));
+    hydrateGridCardsMedia($("catalog"));
     return;
   }
 
   if(activePage === "list"){
-    const ids = new Set(getMyList());
-    const filteredList = applyFiltersAndSort(getAllVisibleCatalog().filter(m => ids.has(m.id)), "");
-    c.innerHTML = `<div class="rowhead"><h2>Minha lista</h2><span>${filteredList.length} títulos</span></div>
-      ${filteredList.length ? `<div class="grid">${filteredList.map(card).join("")}</div>` : '<div class="empty">Sua lista está vazia.</div>'}`;
-    bindOpeners(c);
-    hydrateGridCardsMedia(c);
+    const ids = getMyList();
+    const saved = uniqueItems(visibleCatalog.filter(m => ids.includes(m.id)));
+    $("catalog").innerHTML = `<div class="rowhead"><h2>Minha lista (${activeProfile?.name || "Perfil"})</h2><span class="muted">${saved.length} salvos</span></div>
+      ${saved.length ? `<div class="grid">${saved.map(card).join("")}</div>` : `<div class="empty">Sua lista está vazia neste perfil.</div>`}`;
+    bindOpeners($("catalog"));
+    hydrateGridCardsMedia($("catalog"));
     return;
   }
 
   if(activePage === "VIP"){
-    const vipList = applyFiltersAndSort(getVipMoviesList(), "");
-    const vipActive = isVipActiveNow();
-    c.innerHTML = `<div class="rowhead"><h2>★ Área VIP · Lançamentos dos primeiros 5 dias</h2><span>${vipList.length} títulos</span></div>
-      <div class="notice">${vipActive ? "Seu VIP está ATIVO: acesso liberado a todos os títulos exclusivos." : "Títulos lançados recentemente ficam exclusivos para contas com VIP ativo nos primeiros 5 dias."}</div>
-      ${vipList.length ? `<div class="grid">${vipList.map(card).join("")}</div>` : '<div class="empty">Nenhum título VIP ativo no momento.</div>'}`;
-    bindOpeners(c);
-    hydrateGridCardsMedia(c);
+    const vipList = applyFiltersAndSort(getVipMoviesList());
+    const vipStatusBanner = isVipActiveNow()
+      ? `<div class="notice"><strong>★ VIP ATIVO</strong> — Você tem acesso liberado a todos os filmes VIP lançados nos primeiros 5 dias.</div>`
+      : `<div class="notice"><strong>★ ÁREA VIP (5 DIAS)</strong> — Filmes lançados a partir de hoje ficam exclusivos para assinantes VIP nos primeiros 5 dias antes de irem para o catálogo normal.</div>`;
+    $("catalog").innerHTML = `<div class="rowhead"><h2>Filmes VIP (5 dias)</h2><span class="muted">${vipList.length} títulos</span></div>
+      ${vipStatusBanner}
+      ${vipList.length ? `<div class="grid">${vipList.map(card).join("")}</div>` : `<div class="empty">Nenhum filme VIP de 5 dias no momento.</div>`}`;
+    bindOpeners($("catalog"));
+    hydrateGridCardsMedia($("catalog"));
     return;
   }
 
-  if(activePage === "Filmes" || activePage === "Séries" || activePage === "Lançamentos" || activePage === "Por-Vir"){
-    let baseList = [];
-    if(activePage === "Filmes") baseList = publishedMovies();
-    else if(activePage === "Séries") baseList = publishedSeries();
-    else if(activePage === "Lançamentos") baseList = getReleasesList();
-    else if(activePage === "Por-Vir") baseList = getPorVirList();
+  if(activePage === "Séries"){
+    const seriesList = applyFiltersAndSort(publishedSeries());
+    $("catalog").innerHTML = `<div class="rowhead"><h2>Séries</h2><span class="muted">${seriesList.length} séries</span></div>
+      ${seriesList.length ? `<div class="grid">${seriesList.map(card).join("")}</div>` : `<div class="empty">Nenhuma série publicada ainda.</div>`}`;
+    bindOpeners($("catalog"));
+    hydrateGridCardsMedia($("catalog"));
+    return;
+  }
 
-    const filtered = applyFiltersAndSort(baseList, "");
-    c.innerHTML = `<div class="rowhead"><h2>${escapeHtml(activePage)}</h2><span>${filtered.length} títulos</span></div>
-      ${filtered.length ? `<div class="grid">${filtered.map(card).join("")}</div>` : `<div class="empty">Nenhum título em ${escapeHtml(activePage)} no momento.</div>`}`;
-    bindOpeners(c);
-    hydrateGridCardsMedia(c);
+  if(activePage === "Filmes"){
+    const moviesList = applyFiltersAndSort(publishedMovies());
+    $("catalog").innerHTML = `<div class="rowhead"><h2>Filmes</h2><span class="muted">${moviesList.length} filmes</span></div>
+      ${moviesList.length ? `<div class="grid">${moviesList.map(card).join("")}</div>` : `<div class="empty">Nenhum filme publicado ainda.</div>`}`;
+    bindOpeners($("catalog"));
+    hydrateGridCardsMedia($("catalog"));
+    return;
+  }
+
+  if(activePage === "Lançamentos"){
+    const relList = applyFiltersAndSort(getReleasesList());
+    $("catalog").innerHTML = `<div class="rowhead"><h2>Lançamentos</h2><span class="muted">${relList.length} lançamentos</span></div>
+      ${relList.length ? `<div class="grid">${relList.map(card).join("")}</div>` : `<div class="empty">Nenhum lançamento no momento.</div>`}`;
+    bindOpeners($("catalog"));
+    hydrateGridCardsMedia($("catalog"));
+    return;
+  }
+
+  if(activePage === "Por-Vir"){
+    const porVirList = applyFiltersAndSort(getPorVirList());
+    $("catalog").innerHTML = `<div class="rowhead"><h2>Por-Vir</h2><span class="muted">${porVirList.length} próximos títulos</span></div>
+      ${porVirList.length ? `<div class="grid">${porVirList.map(card).join("")}</div>` : `<div class="empty">Nenhum título agendado em Por-Vir no momento.</div>`}`;
+    bindOpeners($("catalog"));
+    hydrateGridCardsMedia($("catalog"));
+    return;
+  }
+
+  if(activePage === "home" && activeProfile?.isKids){
+    const kidsAll = visibleCatalog;
+    const kidsSeries = kidsAll.filter(m => isSeriesCategory(m.category));
+    const kidsMovies = kidsAll.filter(m => !isSeriesCategory(m.category));
+    const bannerPool = kidsAll.filter(m => poster(m));
+    if(!homeBannerItem || !bannerPool.some(x => x.id === homeBannerItem.id)){
+      homeBannerItem = pickRandom(bannerPool) || kidsAll[0] || null;
+    }
+    const bannerHtml = renderTopHomeBanner(homeBannerItem);
+    const contItems = getContinueWatchingList();
+    const contPctMap = Object.fromEntries(contItems.map(x => [x.movie.id, x.pct]));
+
+    $("catalog").innerHTML = bannerHtml
+      + (contItems.length ? publishedRow("Continuar assistindo", "Seu progresso salvo", contItems.map(x => x.movie), { pctMap: contPctMap }) : "")
+      + publishedRow("Destaques Kids", "Seleção infantil segura", kidsAll.slice(0, 14))
+      + publishedRow("Filmes Kids", "Animação e família", kidsMovies)
+      + publishedRow("Séries Kids", "Séries infantis", kidsSeries)
+      + (!kidsAll.length ? '<div class="tmdb-loading">Carregando catálogo Kids...</div>' : "");
+
+    bindHeroBannerActions(homeBannerItem);
+    bindOpeners($("catalog"));
+    if(homeBannerItem) hydrateHeroBannerMedia(homeBannerItem, getDisplayTitle(homeBannerItem));
+    hydrateCatalogRowMedia($("catalog"));
     return;
   }
 
   const allMovies = publishedMovies();
   const allSeries = publishedSeries();
-  const vipMovies = getVipMoviesList();
-  const releasesList = getReleasesList();
-  const porVirList = getPorVirList();
-  const continueList = getContinueWatchingList();
-  const continuePctMap = Object.fromEntries(continueList.map(x => [x.movie.id, x.pct]));
-  const smartRecs = getSmartRecommendations();
-  const rankedSeries = getPublishedSeriesRanking();
+  const allReleases = getReleasesList();
+  const allVip = getVipMoviesList();
+  const allPorVir = getPorVirList();
+  const bannerCandidates = uniqueItems([...allVip, ...allReleases, ...allMovies, ...allSeries]).filter(m => poster(m));
+  if(!homeBannerItem || !bannerCandidates.some(x => x.id === homeBannerItem.id)){
+    homeBannerItem = pickRandom(bannerCandidates) || null;
+  }
+  const bannerHtml = renderTopHomeBanner(homeBannerItem);
+
+  const contItems = getContinueWatchingList();
+  const contPctMap = Object.fromEntries(contItems.map(x => [x.movie.id, x.pct]));
+  const { recommendedForYou, maybeYouLike } = getSmartRecommendations();
+  const top10Series = getPublishedSeriesRanking().slice(0, 10);
+  const top10Movies = rankPublished(allMovies, tmdbHome.topMovies, "rated").slice(0, 10);
   const popularMovies = rankPublished(allMovies, tmdbHome.popularMovies, "popular");
-  const topRatedMovies = rankPublished(allMovies, tmdbHome.topMovies, "rated");
-  const trendingMix = rankPublished([...allMovies, ...allSeries], [...(tmdbHome.trendingMovies || []), ...(tmdbHome.trendingTV || [])], "popular");
 
-  const bannerPool = uniqueItems([...vipMovies, ...releasesList, ...allMovies, ...allSeries]).filter(x => x.backdropUrl || x.coverUrl);
-  if(!homeBannerItem || !bannerPool.some(x => x.id === homeBannerItem.id)){
-    homeBannerItem = pickRandom(bannerPool) || allMovies[0] || allSeries[0] || null;
-  }
+  $("catalog").innerHTML = bannerHtml
+    + (contItems.length ? publishedRow("Continuar assistindo", "Retome de onde parou", contItems.map(x => x.movie), { pctMap: contPctMap }) : "")
+    + publishedRow("Recomendados para você", "Baseado no seu perfil e histórico", recommendedForYou)
+    + publishedRow("Talvez você goste", "Descobertas para o seu perfil", maybeYouLike)
+    + publishedRow("VIP · 5 Dias", "Exclusivo VIP nos primeiros 5 dias de lançamento", allVip)
+    + publishedRow("Top 10 Séries Hoje", "As séries mais assistidas e comentadas", top10Series, { ranked: true })
+    + publishedRow("Top 10 Filmes Hoje", "Os filmes mais bem avaliados e populares", top10Movies, { ranked: true })
+    + publishedRow("Filmes Populares", "Destaques do catálogo de filmes", popularMovies)
+    + publishedRow("Lançamentos", "Novidades recentes de cinema", allReleases)
+    + publishedRow("Séries", "Temporadas e episódios disponíveis", allSeries)
+    + publishedRow("Por-Vir", "Em breve no catálogo", allPorVir)
+    + (!allMovies.length && !allSeries.length && !allPorVir.length ? '<div class="tmdb-loading">Carregando catálogo BRYANFLIX...</div>' : "");
 
-  c.innerHTML = (homeBannerItem ? renderTopHomeBanner(homeBannerItem) : "")
-    + (continueList.length ? publishedRow("Continuar assistindo", "De onde você parou", continueList.map(x => x.movie), { pctMap: continuePctMap }) : "")
-    + publishedRow("Recomendados para você", "Baseado no seu histórico e lista", smartRecs.recommendedForYou)
-    + publishedRow("Talvez você goste", "Seleção especial BRYANFLIX", smartRecs.maybeYouLike)
-    + publishedRow("★ Exclusivo VIP (5 dias)", "Lançamentos recentes liberados para assinantes VIP", vipMovies)
-    + publishedRow("Lançamentos", "Novidades recentes do catálogo", releasesList)
-    + publishedRow("Séries · Top 10", "As séries mais assistidas da plataforma", rankedSeries.slice(0, 10), { ranked: true })
-    + publishedRow("Filmes mais populares", "Destaques do cinema", popularMovies)
-    + publishedRow("Filmes mais bem avaliados", "Melhores notas do público", topRatedMovies)
-    + publishedRow("Em alta hoje", "O que está bombando agora", trendingMix)
-    + publishedRow("Por-Vir", "Estreias programadas em breve", porVirList);
+  bindHeroBannerActions(homeBannerItem);
+  bindOpeners($("catalog"));
+  if(homeBannerItem) hydrateHeroBannerMedia(homeBannerItem, getDisplayTitle(homeBannerItem));
+  hydrateCatalogRowMedia($("catalog"));
+}
 
-  bindOpeners(c);
-  if(homeBannerItem){
-    const bTitle = getDisplayTitle(homeBannerItem);
-    $("bannerInfoBtn")?.addEventListener("click", () => openDetail(homeBannerItem.id, true, "modal"));
-    $("bannerWatchBtn")?.addEventListener("click", () => {
-      const target = getPlayableTargetForItem(homeBannerItem);
+function bindHeroBannerActions(item){
+  if(!item) return;
+  const watchBtn = $("bannerWatchBtn");
+  const infoBtn = $("bannerInfoBtn");
+  if(watchBtn){
+    watchBtn.onclick = e => {
+      e.stopPropagation();
+      const target = getPlayableTargetForItem(item);
       if(target) openPlayer(target.id, target.episode);
-      else openDetail(homeBannerItem.id, true, "modal");
-    });
-    hydrateHeroBannerMedia(homeBannerItem, bTitle);
+      else openDetail(item.id, true, "modal");
+    };
   }
-  hydrateCatalogRowMedia(c);
-}
-
-function getYoutubeEmbedUrl(rawUrl){
-  if(!rawUrl) return null;
-  try{
-    const u = new URL(String(rawUrl).trim());
-    const host = u.hostname.replace(/^www\./, "");
-    let vid = "";
-    if(host === "youtu.be") vid = u.pathname.split("/").filter(Boolean)[0] || "";
-    else if(host === "youtube.com" || host === "m.youtube.com" || host === "youtube-nocookie.com"){
-      if(u.pathname === "/watch") vid = u.searchParams.get("v") || "";
-      else if(u.pathname.startsWith("/embed/")) vid = u.pathname.split("/embed/")[1]?.split("/")[0] || "";
-      else if(u.pathname.startsWith("/shorts/")) vid = u.pathname.split("/shorts/")[1]?.split("/")[0] || "";
-      else if(u.pathname.startsWith("/live/")) vid = u.pathname.split("/live/")[1]?.split("/")[0] || "";
-    }
-    return vid ? `https://www.youtube-nocookie.com/embed/${encodeURIComponent(vid)}?rel=0` : null;
-  }catch{ return null; }
-}
-
-function isDirectVideoFile(rawUrl){
-  if(!rawUrl) return false;
-  try{ return /\.(mp4|webm|ogg|m3u8)(\?|#|$)/i.test(new URL(String(rawUrl).trim()).pathname); }
-  catch{ return /\.(mp4|webm|ogg|m3u8)(\?|#|$)/i.test(String(rawUrl).trim()); }
-}
-
-function buildEmbedUrlForMovie(m, explicitUrl = null){
-  const raw = explicitUrl !== null ? explicitUrl : (m.videoUrl || "");
-  if(isExplicitCustomEmbedOrYoutube(raw)){
-    return getYoutubeEmbedUrl(raw) || raw;
+  if(infoBtn){
+    infoBtn.onclick = e => {
+      e.stopPropagation();
+      openDetail(item.id, true, "modal");
+    };
   }
-  const tmdbId = m.tmdbId || extractTmdbIdFromEmbedUrl(raw) || (String(m.id).match(/^\d+$/) ? String(m.id) : null);
-  if(tmdbId) return buildMovieEmbedUrl(tmdbId);
-  return raw ? migrateUrlToNewMyEmbed(raw, m, null) : "";
-}
-
-function buildEmbedUrlForEpisode(seriesItem, ep){
-  const raw = ep?.videoUrl || "";
-  if(isExplicitCustomEmbedOrYoutube(raw)){
-    return getYoutubeEmbedUrl(raw) || raw;
-  }
-  const seriesId = seriesItem?.tmdbId || extractSeriesIdFromEmbedUrl(raw) || (String(seriesItem?.id).match(/^\d+$/) ? String(seriesItem.id) : null);
-  const sn = Number(ep?.seasonNumber) || 1;
-  const en = Number(ep?.episodeNumber) || 1;
-  if(seriesId) return buildSeriesEpisodeEmbedUrl(seriesId, sn, en);
-  return raw ? migrateUrlToNewMyEmbed(raw, seriesItem, ep) : "";
-}
-
-function renderVideoPlayer(rawUrl, title, startAtSec = 0, playerKey = ""){
-  if(!rawUrl) return '<div class="notice">Este título ainda não possui link de vídeo cadastrado.</div>';
-  const yt = getYoutubeEmbedUrl(rawUrl);
-  if(yt){
-    const sep = yt.includes("?") ? "&" : "?";
-    const startParam = startAtSec > 0 ? `${sep}start=${Math.floor(startAtSec)}&autoplay=1` : `${sep}autoplay=1`;
-    if(playerKey){
-      let tick = Math.floor(startAtSec);
-      watchInterval = setInterval(() => { tick += 5; saveProgressEntry(playerKey, tick, 0); }, 5000);
-    }
-    return `<iframe class="player-frame" src="${escapeHtml(yt + startParam)}" title="Reprodutor: ${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
-  }
-  if(isDirectVideoFile(rawUrl)){
-    setTimeout(() => {
-      const vid = $("html5VideoPlayer");
-      if(!vid) return;
-      if(startAtSec > 0){
-        const seek = () => { try{ if(vid.duration && startAtSec < vid.duration - 2) vid.currentTime = startAtSec; }catch(e){} };
-        if(vid.readyState >= 1) seek();
-        else vid.addEventListener("loadedmetadata", seek, { once: true });
-      }
-      if(playerKey){
-        vid.addEventListener("timeupdate", () => {
-          if(vid.currentTime > 1) saveProgressEntry(playerKey, Math.floor(vid.currentTime), Math.floor(vid.duration || 0));
-        });
-      }
-    }, 30);
-    return `<video id="html5VideoPlayer" src="${escapeHtml(rawUrl)}" controls autoplay playsinline preload="auto"></video>`;
-  }
-  if(playerKey){
-    let tick = Math.floor(startAtSec);
-    watchInterval = setInterval(() => { tick += 5; saveProgressEntry(playerKey, tick, 0); }, 5000);
-  }
-  return `<iframe class="player-frame" src="${escapeHtml(rawUrl)}" title="Reprodutor: ${escapeHtml(title)}" allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen></iframe>`;
-}
-
-function getSimilarItems(m){
-  const pool = getAllVisibleCatalog().filter(x => x.id !== m.id);
-  const myGenres = new Set(String(m.genres || "").split("·").map(g => g.trim().toLowerCase()).filter(Boolean));
-  const scored = pool.map(cand => {
-    let score = 0;
-    if(getEffectiveCategory(cand) === getEffectiveCategory(m)) score += 3;
-    String(cand.genres || "").split("·").map(g => g.trim().toLowerCase()).forEach(g => { if(myGenres.has(g)) score += 2; });
-    score += Number(cand.voteAverage || 0) * 0.1;
-    return { cand, score };
-  }).sort((a, b) => b.score - a.score);
-  return uniqueItems(scored.slice(0, 6).map(x => x.cand));
-}
-
-function renderSimilarSection(m){
-  const list = getSimilarItems(m);
-  if(!list.length) return "";
-  return `<section class="similar-section">
-    <h2>Títulos semelhantes</h2>
-    <div class="similar-grid">${list.map(s => {
-      const sTitle = getDisplayTitle(s);
-      return `<article class="similar-card" tabindex="0" role="button" data-open-similar="${escapeHtml(s.id)}">
-        <img loading="eager" src="${escapeHtml(s.backdropUrl || s.coverUrl || "")}" alt="${escapeHtml(sTitle)}" onerror="this.style.opacity='.2'">
-        <div class="similar-card-body">
-          <div class="similar-card-top"><span>${escapeHtml(getEffectiveCategory(s))}</span>${s.voteAverage ? `<span>★ ${escapeHtml(Number(s.voteAverage).toFixed(1))}</span>` : ""}</div>
-          <strong>${escapeHtml(sTitle)}</strong>
-          <p>${escapeHtml(s.description || "")}</p>
-        </div>
-      </article>`;
-    }).join("")}</div>
-  </section>`;
-}
-
-function openDetail(id, pushHistory = true, mode = "modal"){
-  const m = findItemById(id);
-  if(!m){ show("home"); renderCatalog(); return; }
-  if(activeProfile?.isKids && !isItemKidsSafe(m)){
-    alert("Este título não está disponível no perfil Kids.");
-    return;
-  }
-  recordView(m);
-  show("detail");
-  setBrowserRoute(m, pushHistory);
-  if(isSeriesCategory(m.category)) renderSeriesDetail(m);
-  else renderDetail(m.id, mode);
-}
-
-function renderDetail(id, mode = "modal"){
-  const m = findItemById(id);
-  if(!m) return;
-  const title = getDisplayTitle(m);
-  const effCat = getEffectiveCategory(m);
-  const myList = new Set(getMyList());
-  const inList = myList.has(m.id);
-  const pInfo = getItemProgressInfo(m);
-  const canWatch = canWatchItem(m);
-  const vipLocked = isInVipEarlyWindow(m) && !isVipActiveNow();
-  const today = getTodayStr();
-  const isComing = isUpcomingItem(m) || (m.releaseDate && today < m.releaseDate && !m.videoUrl && !m.tmdbId);
-  const formattedDate = m.releaseDate ? new Date(m.releaseDate + "T12:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) : "";
-  const hasTrailer = Boolean(m.trailerUrl && getYoutubeEmbedUrl(m.trailerUrl));
-  const hasCredits = Boolean(m.cast || m.directors);
-
-  const kind = getBannerMediaKind(m);
-  const mediaId = getBannerMediaId(m);
-  const cached = (kind && mediaId) ? bannerMediaCache.get(`${kind}_${mediaId}`) || null : null;
-
-  if(mode === "page"){
-    $("detailView").innerHTML = `<button class="secondary" id="back">← Voltar ao início</button>
-      <div class="movie-page-hero" style="${poster(m) ? `background-image:url('${escapeHtml(poster(m))}')` : ""}">
-        <div class="movie-page-info">
-          <div class="tmdb-meta">
-            <span class="tmdb-chip">${escapeHtml(effCat)}</span>
-            ${m.releaseYear ? `<span class="tmdb-chip">${escapeHtml(m.releaseYear)}</span>` : ""}
-            ${m.runtime ? `<span class="tmdb-chip">${escapeHtml(m.runtime)} min</span>` : ""}
-            ${m.voteAverage ? `<span class="tmdb-chip">★ ${escapeHtml(Number(m.voteAverage).toFixed(1))}</span>` : ""}
-          </div>
-          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-            <div id="bryantvDetailLogoBox">${cached?.logoUrl ? `<img class="bryantv-banner-logo-img" src="${escapeHtml(cached.logoUrl)}" alt="Logo ${escapeHtml(title)}" onload="window.__bryantvTuneLogo && window.__bryantvTuneLogo(this)">` : `<h1>${escapeHtml(title)}</h1>`}</div>
-            <span id="bryantvDetailRatingSlot">${cached?.rating ? renderOfficialClassIndSvg(cached.rating) : ""}</span>
-          </div>
-          <p>${escapeHtml(m.description || "")}</p>
-          ${hasCredits ? `<div class="credits-box">${m.directors ? `<div><strong>Direção:</strong> ${escapeHtml(m.directors)}</div>` : ""}${m.cast ? `<div><strong>Elenco:</strong> ${escapeHtml(m.cast)}</div>` : ""}</div>` : ""}
-          <div class="movie-page-actions">
-            ${vipLocked
-              ? `<div class="notice" style="margin:0">${escapeHtml(getVipLockMessage(m))}</div>`
-              : isComing
-                ? `<div class="notice" style="margin:0">Disponível em ${escapeHtml(formattedDate || "breve")}.</div>`
-                : `<button id="watch">${pInfo ? `▶ Continuar (${pInfo.pct}%)` : "▶ Assistir"}</button>`}
-            ${hasTrailer ? `<button type="button" class="secondary" id="trailerBtn">Trailer</button>` : ""}
-            <button type="button" class="icon-btn" id="mylistBtn">${inList ? "✓" : "+"}</button>
-            <button type="button" class="icon-btn" id="shareBtn">🔗</button>
-          </div>
-        </div>
-      </div>${renderSimilarSection(m)}`;
-  }else{
-    $("detailView").innerHTML = `<div class="movie-modal-stage" style="${poster(m) ? `background-image:url('${escapeHtml(poster(m))}')` : ""}">
-      <div class="movie-modal-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
-        <div class="movie-modal-poster-wrap">
-          <img src="${escapeHtml(m.coverUrl || m.backdropUrl || "")}" alt="Pôster de ${escapeHtml(title)}" onerror="this.style.opacity='.2'">
-          <span class="movie-modal-badge">${escapeHtml(effCat)}</span>
-        </div>
-        <div class="movie-modal-body">
-          <button type="button" class="movie-modal-close" id="back" aria-label="Fechar">✕</button>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-            <div id="bryantvDetailLogoBox">${cached?.logoUrl ? `<img class="bryantv-banner-logo-img" style="max-height:64px" src="${escapeHtml(cached.logoUrl)}" alt="Logo ${escapeHtml(title)}" onload="window.__bryantvTuneLogo && window.__bryantvTuneLogo(this)">` : `<h1>${escapeHtml(title)}</h1>`}</div>
-            <span id="bryantvDetailRatingSlot">${cached?.rating ? renderOfficialClassIndSvg(cached.rating) : ""}</span>
-          </div>
-          <div class="movie-modal-submeta">
-            ${m.voteAverage ? `<span class="movie-modal-star">★ ${escapeHtml(Number(m.voteAverage).toFixed(1))}</span>` : ""}
-            ${m.releaseYear ? `<span>${escapeHtml(m.releaseYear)}</span>` : ""}
-            ${m.runtime ? `<span>${escapeHtml(m.runtime)} min</span>` : ""}
-            ${m.genres ? `<span>${escapeHtml(m.genres)}</span>` : ""}
-          </div>
-          <div class="movie-modal-label">SINOPSE</div>
-          <p>${escapeHtml(m.description || "")}</p>
-          ${hasCredits ? `<div class="credits-box">${m.directors ? `<div><strong>Direção:</strong> ${escapeHtml(m.directors)}</div>` : ""}${m.cast ? `<div><strong>Elenco:</strong> ${escapeHtml(m.cast)}</div>` : ""}</div>` : ""}
-          <div class="movie-modal-actions">
-            ${vipLocked
-              ? `<div class="notice" style="margin:0">${escapeHtml(getVipLockMessage(m))}</div>`
-              : isComing
-                ? `<div class="notice" style="margin:0">Lançamento previsto para ${escapeHtml(formattedDate || "em breve")}.</div>`
-                : `<button id="watch">${pInfo ? `▶ Continuar (${pInfo.pct}%)` : "▶ Assistir agora"}</button>`}
-            ${hasTrailer ? `<button type="button" class="secondary" id="trailerBtn">Trailer</button>` : ""}
-            <button type="button" class="secondary" id="mylistBtn">${inList ? "✓ Na minha lista" : "+ Minha lista"}</button>
-            <button type="button" class="secondary" id="shareBtn">Compartilhar</button>
-          </div>
-        </div>
-      </div>
-    </div>${renderSimilarSection(m)}`;
-  }
-
-  hydrateDetailBannerMedia(m, title);
-
-  $("back").onclick = () => returnFromItemToCatalog();
-  if($("watch") && canWatch) $("watch").onclick = () => openPlayer(m.id, null, pInfo?.time || 0);
-  if($("trailerBtn")) $("trailerBtn").onclick = () => openTrailerPlayer(m);
-  $("mylistBtn").onclick = () => {
-    const cur = new Set(getMyList());
-    if(cur.has(m.id)) cur.delete(m.id);
-    else cur.add(m.id);
-    setMyList([...cur]);
-    renderDetail(m.id, mode);
-  };
-  $("shareBtn").onclick = async () => {
-    const shareUrl = `${location.origin}${getSharePath(m)}`;
-    try{ await navigator.clipboard.writeText(shareUrl); alert("Link copiado: " + shareUrl); }
-    catch{ prompt("Copie o link:", shareUrl); }
-  };
-  $("detailView").querySelectorAll("[data-open-similar]").forEach(el => {
-    const go = () => openDetail(el.dataset.openSimilar, true, mode);
-    el.onclick = go;
-    el.onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } };
-  });
-}
-
-function openTrailerPlayer(m){
-  const title = getDisplayTitle(m);
-  show("player");
-  $("playerView").innerHTML = `<button class="secondary" id="backDet">← Voltar para detalhes</button>
-    <h2 style="margin-top:14px">${escapeHtml(title)} — Trailer</h2>
-    ${renderVideoPlayer(m.trailerUrl, `${title} (Trailer)`)}`;
-  $("backDet").onclick = () => openDetail(m.id, false, "modal");
-}
-
-function openPlayer(id, ep = null, startAtSec = 0){
-  const m = findItemById(id);
-  if(!m) return;
-  if(!canWatchItem(m)){
-    alert(getVipLockMessage(m));
-    return;
-  }
-  const title = getDisplayTitle(m);
-  show("player");
-  const isEp = Boolean(ep);
-  const playerKey = isEp ? `${m.id}_s${ep.seasonNumber}_e${ep.episodeNumber}` : m.id;
-  const savedProg = readAllProgress()[playerKey];
-  const resumeSec = startAtSec > 0 ? startAtSec : (savedProg?.time || 0);
-  const rawSrc = isEp ? buildEmbedUrlForEpisode(m, ep) : buildEmbedUrlForMovie(m);
-
-  $("playerView").innerHTML = `<button class="secondary" id="backDet">← Voltar</button>
-    <h2 style="margin-top:14px">${escapeHtml(title)}${isEp ? ` — T${escapeHtml(ep.seasonNumber)}·E${escapeHtml(ep.episodeNumber)} · ${escapeHtml(ep.name)}` : ""}</h2>
-    ${renderVideoPlayer(rawSrc, title, resumeSec, playerKey)}`;
-  $("backDet").onclick = () => openDetail(m.id, false, isEp ? "page" : "modal");
-}
-
-async function renderSeriesDetail(m){
-  const title = getDisplayTitle(m);
-  let episodes = Array.isArray(m.episodes) ? [...m.episodes] : [];
-  if(m.tmdbId && !String(m.id).startsWith("tmdb_")){
-    await syncSingleSeriesFromTmdb(m);
-    const refreshed = findItemById(m.id);
-    if(refreshed && Array.isArray(refreshed.episodes)) episodes = [...refreshed.episodes];
-  }
-  if(!episodes.length && m.tmdbId){
-    episodes = await fetchAllEpisodesForTvId(m.tmdbId, m.seasons);
-  }
-  if(!episodes.length){
-    episodes = buildDefaultEpisodesForSeries(m.tmdbId || m.id);
-  }
-
-  const seasons = [...new Set(episodes.map(e => Number(e.seasonNumber) || 1))].sort((a, b) => a - b);
-  const myList = new Set(getMyList());
-  const inList = myList.has(m.id);
-  const kind = getBannerMediaKind(m);
-  const mediaId = getBannerMediaId(m);
-  const cached = (kind && mediaId) ? bannerMediaCache.get(`${kind}_${mediaId}`) || null : null;
-
-  $("detailView").innerHTML = `<button class="secondary" id="back">← Voltar</button>
-    <div class="series-detail-hero" style="${poster(m) ? `background-image:url('${escapeHtml(poster(m))}')` : ""}">
-      <div class="series-detail-info">
-        <div class="tmdb-meta">
-          <span class="tmdb-chip">${escapeHtml(m.category)}</span>
-          ${m.releaseYear ? `<span class="tmdb-chip">${escapeHtml(m.releaseYear)}</span>` : ""}
-          ${m.voteAverage ? `<span class="tmdb-chip">★ ${escapeHtml(Number(m.voteAverage).toFixed(1))}</span>` : ""}
-        </div>
-        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-          <div id="bryantvDetailLogoBox">${cached?.logoUrl ? `<img class="bryantv-banner-logo-img" src="${escapeHtml(cached.logoUrl)}" alt="Logo ${escapeHtml(title)}" onload="window.__bryantvTuneLogo && window.__bryantvTuneLogo(this)">` : `<h1>${escapeHtml(title)}</h1>`}</div>
-          <span id="bryantvDetailRatingSlot">${cached?.rating ? renderOfficialClassIndSvg(cached.rating) : ""}</span>
-        </div>
-        <p>${escapeHtml(m.description || "")}</p>
-        <div class="movie-page-actions">
-          <button id="watchFirstEp">▶ Assistir T${seasons[0] || 1}·E1</button>
-          <button type="button" class="secondary" id="mylistSeriesBtn">${inList ? "✓ Na minha lista" : "+ Minha lista"}</button>
-          <button type="button" class="secondary" id="shareSeriesBtn">Compartilhar</button>
-        </div>
-      </div>
-    </div>
-    <div class="series-episode-controls">
-      <h2 style="margin:0">Episódios (${episodes.length})</h2>
-      <select id="seasonFilter" aria-label="Selecionar temporada">
-        ${seasons.map(s => `<option value="${s}">Temporada ${s}</option>`).join("")}
-      </select>
-    </div>
-    <div id="episodesList"></div>
-    ${renderSimilarSection(m)}`;
-
-  hydrateDetailBannerMedia(m, title);
-
-  $("back").onclick = () => returnFromItemToCatalog();
-  $("watchFirstEp").onclick = () => {
-    const first = episodes[0] || { seasonNumber: 1, episodeNumber: 1, name: "Episódio 1", videoUrl: buildSeriesEpisodeEmbedUrl(m.tmdbId || m.id, 1, 1) };
-    openPlayer(m.id, first);
-  };
-  $("mylistSeriesBtn").onclick = () => {
-    const cur = new Set(getMyList());
-    if(cur.has(m.id)) cur.delete(m.id);
-    else cur.add(m.id);
-    setMyList([...cur]);
-    renderSeriesDetail(m);
-  };
-  $("shareSeriesBtn").onclick = async () => {
-    const shareUrl = `${location.origin}${getSharePath(m)}`;
-    try{ await navigator.clipboard.writeText(shareUrl); alert("Link copiado: " + shareUrl); }
-    catch{ prompt("Copie o link:", shareUrl); }
-  };
-
-  const drawSeason = sNum => {
-    const list = episodes.filter(e => (Number(e.seasonNumber) || 1) === Number(sNum));
-    $("episodesList").innerHTML = list.length ? list.map((ep, idx) => {
-      const pInfo = readAllProgress()[`${m.id}_s${ep.seasonNumber}_e${ep.episodeNumber}`];
-      return `<div class="series-episode-row" tabindex="0" role="button" data-ep-idx="${idx}">
-        <div class="ep-number">${escapeHtml(ep.episodeNumber)}</div>
-        <img loading="eager" src="${escapeHtml(ep.stillUrl || m.backdropUrl || m.coverUrl || "")}" alt="${escapeHtml(ep.name)}" onerror="this.style.opacity='.25'">
-        <div>
-          <strong>${escapeHtml(ep.name)}${pInfo?.pct ? ` · <span style="color:#69adff">${pInfo.pct}%</span>` : ""}</strong>
-          <small>${escapeHtml(ep.overview || "")}</small>
-        </div>
-        <div class="ep-runtime">${ep.runtime ? `${escapeHtml(ep.runtime)} min` : ""}</div>
-      </div>`;
-    }).join("") : '<div class="series-empty">Nenhum episódio nesta temporada.</div>';
-
-    $("episodesList").querySelectorAll("[data-ep-idx]").forEach(row => {
-      const chosen = list[Number(row.dataset.epIdx)];
-      const play = () => openPlayer(m.id, chosen);
-      row.onclick = play;
-      row.onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); play(); } };
-    });
-  };
-
-  const sel = $("seasonFilter");
-  sel.onchange = () => drawSeason(sel.value);
-  if(seasons.length) drawSeason(seasons[0]);
-  $("detailView").querySelectorAll("[data-open-similar]").forEach(el => {
-    const go = () => openDetail(el.dataset.openSimilar, true, "page");
-    el.onclick = go;
-    el.onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); go(); } };
-  });
 }
 
 async function tmdbRequest(path){
   const sep = path.includes("?") ? "&" : "?";
   const r = await fetch(`https://api.themoviedb.org/3${path}${sep}api_key=${encodeURIComponent(TMDB_API_KEY)}&language=pt-BR`);
-  if(!r.ok) throw new Error(`TMDB ${r.status}`);
+  if(!r.ok) throw new Error(`Erro na API do TMDB (${r.status})`);
   return r.json();
 }
 
+async function fetchTmdbCredits(tmdbType, tmdbId){
+  if(!tmdbId) return { cast: [], directors: [] };
+  const kind = tmdbType === "tv" ? "tv" : "movie";
+  try{
+    const data = await tmdbRequest(`/${kind}/${encodeURIComponent(tmdbId)}/credits`);
+    const cast = (data.cast || []).slice(0, 6).map(c => c.name).filter(Boolean);
+    const directors = (data.crew || []).filter(c => {
+      const job = String(c.job || "").toLowerCase();
+      return job === "director" || job === "series director" || job === "executive producer";
+    }).slice(0, 3).map(c => c.name).filter(Boolean);
+    return { cast, directors };
+  }catch{
+    return { cast: [], directors: [] };
+  }
+}
+
 async function loadTmdbHome(force = false){
-  if(!force && (tmdbHome.trendingMovies.length || tmdbHome.popularMovies.length || tmdbHome.trendingTV.length)) return;
+  const hasData = tmdbHome.trendingMovies.length || tmdbHome.topMovies.length || tmdbHome.popularMovies.length || tmdbHome.trendingTV.length;
+  if(hasData && !force) return;
   try{
     const [tm, tt, pm, topM, topT, up, popT] = await Promise.all([
-      tmdbRequest("/trending/movie/week"),
-      tmdbRequest("/trending/tv/week"),
-      tmdbRequest("/movie/popular"),
-      tmdbRequest("/movie/top_rated"),
-      tmdbRequest("/tv/top_rated"),
-      tmdbRequest("/movie/upcoming"),
-      tmdbRequest("/tv/popular")
+      tmdbRequest("/trending/movie/week"), tmdbRequest("/trending/tv/week"),
+      tmdbRequest("/movie/popular"), tmdbRequest("/movie/top_rated"),
+      tmdbRequest("/tv/top_rated"), tmdbRequest("/movie/upcoming"), tmdbRequest("/tv/popular")
     ]);
     tmdbHome = {
-      trendingMovies: tm.results || [],
-      trendingTV: tt.results || [],
-      popularMovies: pm.results || [],
-      topMovies: topM.results || [],
-      topTV: topT.results || [],
-      upcoming: up.results || [],
-      popularTV: popT.results || []
+      trendingMovies: tm.results || [], trendingTV: tt.results || [],
+      popularMovies: pm.results || [], topMovies: topM.results || [],
+      topTV: topT.results || [], upcoming: up.results || [], popularTV: popT.results || []
     };
     saveCatalogCache();
-  }catch(e){ console.warn("TMDB indisponível no momento:", e); }
+    if(activePage === "home") renderCatalog();
+  }catch(e){ console.warn("Falha ao carregar listas do TMDB:", e); }
 }
 
-function getAllAccountsForAdmin(){
-  const merged = new Map();
-  for(const acc of readLocalAccounts()){
-    if(acc && (acc.accountName || acc.id)) merged.set(String(acc.accountName || acc.id).toLowerCase(), acc);
-  }
-  for(const acc of accountsCache){
-    if(acc && (acc.accountName || acc.id)) merged.set(String(acc.accountName || acc.id).toLowerCase(), acc);
-  }
-  return [...merged.values()];
+function getYoutubeEmbedUrl(rawUrl){
+  if(!rawUrl) return null;
+  const s = String(rawUrl).trim();
+  const m = s.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+  return m ? `https://www.youtube-nocookie.com/embed/${m[1]}?autoplay=1&rel=0` : null;
 }
 
-function formatDateBr(isoStr){
-  if(!isoStr) return "—";
-  const d = new Date(isoStr);
-  if(Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleString("pt-BR");
+function isDirectVideoFile(url){
+  return /\.(mp4|webm|ogg|m3u8)(\?|#|$)/i.test(String(url || "").trim());
+}
+
+function isAllowedEmbedUrl(rawUrl){
+  if(!rawUrl) return null;
+  const s = String(rawUrl).trim();
+  if(isDirectVideoFile(s)) return null;
+  const yt = getYoutubeEmbedUrl(s);
+  if(yt) return yt;
+  try{
+    const u = new URL(s);
+    if(u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.hostname.toLowerCase();
+    if(host === "myembed.shop" || host.endsWith(".myembed.shop") || host.startsWith("myembed.")) return s;
+    if(host.includes("cinegato.") || host.includes("zunderflix.")) return s;
+    if(u.pathname.includes("/embed/") || u.pathname.includes("/e/")) return s;
+    return null;
+  }catch{ return null; }
+}
+
+async function openDetail(id, pushRoute = true, mode = "page"){
+  const m = findItemById(id);
+  if(!m) return;
+  if(activeProfile?.isKids && !isItemKidsSafe(m)){
+    alert("Este título não está disponível no perfil Kids.");
+    return;
+  }
+  if(isSeriesCategory(m.category) && m.tmdbId){
+    await syncSingleSeriesFromTmdb(m);
+  }
+  const resolved = findItemById(id) || m;
+  renderDetail(resolved.id, mode);
+  if(pushRoute) setBrowserRoute(resolved, true);
+}
+
+function getSimilarItems(m){
+  const pool = getAllVisibleCatalog().filter(x => x.id !== m.id);
+  const mGenres = new Set(String(m.genres || "").split("·").map(g => g.trim().toLowerCase()).filter(Boolean));
+  const mIsSeries = isSeriesCategory(m.category);
+  const scored = pool.map(x => {
+    let score = 0;
+    if(isSeriesCategory(x.category) === mIsSeries) score += 3;
+    if(getEffectiveCategory(x) === getEffectiveCategory(m)) score += 2;
+    String(x.genres || "").split("·").map(g => g.trim().toLowerCase()).forEach(g => { if(mGenres.has(g)) score += 4; });
+    score += Number(x.voteAverage || 0) * 0.25;
+    return { item: x, score };
+  }).sort((a, b) => b.score - a.score);
+  return uniqueItems(scored.map(s => s.item)).slice(0, 8);
+}
+
+function renderDetail(id, mode = "page"){
+  const m = findItemById(id);
+  if(!m) return;
+  show("detail");
+  const list = getMyList();
+  const inList = list.includes(m.id);
+  const title = getDisplayTitle(m);
+  const effCat = getEffectiveCategory(m);
+  const vipLocked = isInVipEarlyWindow(m) && !isVipActiveNow();
+  const canWatch = canWatchItem(m);
+
+  const kind = getBannerMediaKind(m);
+  const mediaId = getBannerMediaId(m);
+  const cached = (kind && mediaId) ? bannerMediaCache.get(`${kind}_${mediaId}`) || null : null;
+
+  const toggleListAction = () => {
+    const cur = getMyList();
+    const next = cur.includes(m.id) ? cur.filter(x => x !== m.id) : [...cur, m.id];
+    setMyList(next);
+    renderDetail(m.id, mode);
+  };
+
+  if(isSeriesCategory(m.category)){
+    selectedSeries = m;
+    seriesEpisodeStore = Array.isArray(m.episodes) ? m.episodes : buildDefaultEpisodesForSeries(m.tmdbId || m.id);
+    const seasons = [...new Set(seriesEpisodeStore.map(e => Number(e.seasonNumber) || 1))].sort((a, b) => a - b);
+    const initialSeason = seasons[0] || 1;
+    const totalEpsCount = seriesEpisodeStore.length;
+
+    $("detailView").innerHTML = `<button class="secondary" id="back">← Voltar</button>
+      <div class="series-detail-hero" style="${poster(m) ? `background-image:url('${escapeHtml(poster(m))}')` : ""}">
+        <div class="series-detail-info">
+          <div class="eyebrow">BRYANFLIX · ${escapeHtml(effCat)} · ${totalEpsCount} episódios</div>
+          ${renderBannerBrandBlock(m, title, cached, "bryantvDetailLogoBox", "bryantvDetailRatingSlot")}
+          <div class="tmdb-meta">
+            ${m.releaseYear ? `<span class="tmdb-chip">${escapeHtml(m.releaseYear)}</span>` : ""}
+            ${m.voteAverage ? `<span class="tmdb-chip">★ ${escapeHtml(m.voteAverage)}</span>` : ""}
+            ${m.genres ? `<span class="tmdb-chip">${escapeHtml(m.genres)}</span>` : ""}
+          </div>
+          <p>${escapeHtml(m.description || "")}</p>
+          <div class="movie-page-actions">
+            <button id="playFirstEpBtn">▶ Assistir T${initialSeason}·E1</button>
+            <button class="icon-btn" id="listBtn" title="${inList ? "Remover da Minha lista" : "Adicionar à Minha lista"}">${inList ? "✓" : "+"}</button>
+          </div>
+        </div>
+      </div>
+      <div class="series-episode-controls">
+        <h2>Episódios (${totalEpsCount})</h2>
+        <select id="seasonSelect" aria-label="Selecionar temporada">${seasons.map(s => `<option value="${s}">Temporada ${s}</option>`).join("")}</select>
+      </div>
+      <div id="episodesList"></div>`;
+
+    $("back").onclick = returnFromItemToCatalog;
+    $("listBtn").onclick = toggleListAction;
+    const renderSeason = sNum => {
+      const eps = seriesEpisodeStore.filter(e => (Number(e.seasonNumber) || 1) === Number(sNum)).sort((a, b) => (Number(a.episodeNumber) || 1) - (Number(b.episodeNumber) || 1));
+      const box = $("episodesList");
+      if(!eps.length){ box.innerHTML = `<div class="series-empty">Nenhum episódio cadastrado para a Temporada ${sNum}.</div>`; return; }
+      box.innerHTML = eps.map(ep => {
+        const epNum = Number(ep.episodeNumber) || 1;
+        const epUrl = ep.videoUrl || (m.tmdbId ? buildSeriesEpisodeEmbedUrl(m.tmdbId, Number(sNum), epNum) : "");
+        return `<div class="series-episode-row" tabindex="0" role="button" data-ep-url="${escapeHtml(epUrl)}" data-ep-name="${escapeHtml(ep.name || `Episódio ${epNum}`)}" data-ep-season="${Number(sNum)}" data-ep-num="${epNum}">
+          <span class="ep-number">${epNum}</span>
+          <img loading="eager" src="${escapeHtml(ep.stillUrl || poster(m))}" alt="${escapeHtml(ep.name || `Episódio ${epNum}`)}" onerror="this.style.opacity='.25'">
+          <div><strong>${escapeHtml(ep.name || `Episódio ${epNum}`)}</strong><small>${escapeHtml(ep.overview || "")}</small></div>
+          <span class="ep-runtime">${ep.runtime ? `${escapeHtml(ep.runtime)} min` : ""}</span>
+        </div>`;
+      }).join("");
+      box.querySelectorAll("[data-ep-url]").forEach(row => {
+        const goEp = () => {
+          const epObj = {
+            seasonNumber: Number(row.dataset.epSeason) || 1,
+            episodeNumber: Number(row.dataset.epNum) || 1,
+            name: row.dataset.epName,
+            videoUrl: row.dataset.epUrl || (m.tmdbId ? buildSeriesEpisodeEmbedUrl(m.tmdbId, Number(row.dataset.epSeason) || 1, Number(row.dataset.epNum) || 1) : "")
+          };
+          openPlayer(m.id, epObj);
+        };
+        row.onclick = goEp;
+        row.onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); goEp(); } };
+      });
+    };
+    $("seasonSelect").onchange = e => renderSeason(e.target.value);
+    renderSeason(initialSeason);
+    $("playFirstEpBtn").onclick = () => {
+      const firstEp = seriesEpisodeStore.find(e => (Number(e.seasonNumber) || 1) === initialSeason) || seriesEpisodeStore[0];
+      const epObj = firstEp
+        ? { ...firstEp, videoUrl: firstEp.videoUrl || (m.tmdbId ? buildSeriesEpisodeEmbedUrl(m.tmdbId, firstEp.seasonNumber || 1, firstEp.episodeNumber || 1) : "") }
+        : { seasonNumber: 1, episodeNumber: 1, name: "Episódio 1", videoUrl: m.tmdbId ? buildSeriesEpisodeEmbedUrl(m.tmdbId, 1, 1) : "" };
+      openPlayer(m.id, epObj);
+    };
+    hydrateDetailBannerMedia(m, title);
+    return;
+  }
+
+  const today = getTodayStr();
+  const hasReleaseDate = Boolean(m.releaseDate);
+  const isComingSoon = isUpcomingItem(m) || (hasReleaseDate && today < m.releaseDate);
+  const formattedDate = hasReleaseDate ? new Date(m.releaseDate + "T12:00:00").toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" }) : "";
+  const effectiveVideoUrl = m.videoUrl || (m.tmdbId && !isComingSoon ? buildMovieEmbedUrl(m.tmdbId) : "");
+  const similar = getSimilarItems(m);
+  const similarHtml = similar.length
+    ? `<section class="similar-section"><h2>Títulos semelhantes</h2><div class="similar-grid">${similar.map(s => `<article class="similar-card" tabindex="0" role="button" data-open-sim="${escapeHtml(s.id)}">
+        <img loading="eager" src="${escapeHtml(poster(s))}" alt="${escapeHtml(getDisplayTitle(s))}" onerror="this.style.opacity='.25'">
+        <div class="similar-card-body">
+          <div class="similar-card-top"><span>${escapeHtml(s.releaseYear || "")}</span>${s.voteAverage ? `<span>★ ${escapeHtml(s.voteAverage)}</span>` : ""}</div>
+          <strong>${escapeHtml(getDisplayTitle(s))}</strong>
+          <p>${escapeHtml(s.description || "")}</p>
+        </div>
+      </article>`).join("")}</div></section>`
+    : "";
+
+  const creditsHtml = (m.cast || m.directors)
+    ? `<div class="credits-box">
+        ${m.directors ? `<div><strong>Direção:</strong> ${escapeHtml(m.directors)}</div>` : ""}
+        ${m.cast ? `<div style="margin-top:4px"><strong>Elenco:</strong> ${escapeHtml(m.cast)}</div>` : ""}
+      </div>`
+    : "";
+
+  const vipBannerHtml = vipLocked
+    ? `<div class="notice"><strong>★ EXCLUSIVO VIP (5 DIAS)</strong> — ${escapeHtml(getVipLockMessage(m))} <button type="button" class="secondary" id="detailGoVipPageBtn" style="margin-left:8px;padding:6px 10px;font-size:12px">Ver área VIP</button></div>`
+    : "";
+
+  const actionButtonsHtml = !canWatch
+    ? `<button class="secondary" disabled>★ Exclusivo VIP (5 dias)</button>
+       <button class="secondary" id="listBtn">${inList ? "✓ Na Minha lista" : "+ Minha lista"}</button>`
+    : isComingSoon
+      ? `<button class="secondary" disabled>Em breve${formattedDate ? ` · ${escapeHtml(formattedDate)}` : ""}</button>
+         <button class="secondary" id="listBtn">${inList ? "✓ Na Minha lista" : "+ Minha lista"}</button>`
+      : effectiveVideoUrl
+        ? `<button id="watch">▶ Assistir</button>
+           <button class="secondary" id="listBtn">${inList ? "✓ Na Minha lista" : "+ Minha lista"}</button>`
+        : `<button class="secondary" disabled>Indisponível no momento</button>
+           <button class="secondary" id="listBtn">${inList ? "✓ Na Minha lista" : "+ Minha lista"}</button>`;
+
+  if(mode === "modal"){
+    $("detailView").innerHTML = `<button class="secondary" id="back">← Voltar ao catálogo</button>
+      ${vipBannerHtml}
+      <div class="movie-modal-stage" style="${poster(m) ? `background-image:url('${escapeHtml(poster(m))}')` : ""}">
+        <div class="movie-modal-card" role="dialog" aria-modal="true" aria-label="${escapeHtml(title)}">
+          <div class="movie-modal-poster-wrap">
+            ${m.coverUrl ? `<img src="${escapeHtml(m.coverUrl)}" alt="Pôster de ${escapeHtml(title)}">` : ""}
+            <span class="movie-modal-badge">${escapeHtml(effCat.toUpperCase())}</span>
+          </div>
+          <div class="movie-modal-body">
+            <button type="button" class="movie-modal-close" id="closeModalX" aria-label="Fechar">✕</button>
+            <div class="eyebrow">BRYANFLIX · ${escapeHtml(effCat)}</div>
+            ${renderBannerBrandBlock(m, title, cached, "bryantvDetailLogoBox", "bryantvDetailRatingSlot")}
+            <div class="movie-modal-submeta">
+              ${m.releaseYear ? `<span>${escapeHtml(m.releaseYear)}</span>` : ""}
+              ${m.runtime ? `<span>• ${escapeHtml(m.runtime)} min</span>` : ""}
+              ${m.certification ? `<span>• ${escapeHtml(m.certification)}</span>` : ""}
+              ${m.voteAverage ? `<span class="movie-modal-star">★ ${escapeHtml(m.voteAverage)}</span>` : ""}
+              ${m.genres ? `<span>• ${escapeHtml(m.genres)}</span>` : ""}
+            </div>
+            <div class="movie-modal-label">SINOPSE</div>
+            <p>${escapeHtml(m.description || "")}</p>
+            ${creditsHtml}
+            <div class="movie-modal-actions">${actionButtonsHtml}</div>
+          </div>
+        </div>
+      </div>
+      ${similarHtml}`;
+    $("closeModalX").onclick = returnFromItemToCatalog;
+  }else{
+    $("detailView").innerHTML = `<button class="secondary" id="back">← Voltar ao catálogo</button>
+      ${vipBannerHtml}
+      <section class="movie-page-hero" style="${poster(m) ? `background-image:url('${escapeHtml(poster(m))}')` : ""}">
+        <div class="movie-page-info">
+          <div class="eyebrow">BRYANFLIX · ${escapeHtml(effCat)}</div>
+          ${renderBannerBrandBlock(m, title, cached, "bryantvDetailLogoBox", "bryantvDetailRatingSlot")}
+          <div class="tmdb-meta">
+            ${m.releaseYear ? `<span class="tmdb-chip">${escapeHtml(m.releaseYear)}</span>` : ""}
+            ${m.runtime ? `<span class="tmdb-chip">${escapeHtml(m.runtime)} min</span>` : ""}
+            ${m.certification ? `<span class="tmdb-chip">${escapeHtml(m.certification)}</span>` : ""}
+            ${m.voteAverage ? `<span class="tmdb-chip">★ ${escapeHtml(m.voteAverage)}</span>` : ""}
+            ${m.genres ? `<span class="tmdb-chip">${escapeHtml(m.genres)}</span>` : ""}
+          </div>
+          <p>${escapeHtml(m.description || "")}</p>
+          ${creditsHtml}
+          <div class="movie-page-actions">${actionButtonsHtml}</div>
+        </div>
+      </section>
+      ${similarHtml}`;
+  }
+
+  $("back").onclick = returnFromItemToCatalog;
+  if($("listBtn")) $("listBtn").onclick = toggleListAction;
+  if($("detailGoVipPageBtn")){
+    $("detailGoVipPageBtn").onclick = () => { show("home"); activePage = "VIP"; document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("active", b.dataset.page === "VIP")); renderCatalog(); };
+  }
+  if($("watch") && effectiveVideoUrl && canWatch) $("watch").onclick = () => openPlayer(m.id, null, { fromMoviePage: mode === "page" });
+
+  $("detailView").querySelectorAll("[data-open-sim]").forEach(cardEl => {
+    const goSim = () => openDetail(cardEl.dataset.openSim, true, mode);
+    cardEl.onclick = goSim;
+    cardEl.onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); goSim(); } };
+  });
+  hydrateDetailBannerMedia(m, title);
+}
+
+function openPlayer(id, episode = null, opts = {}){
+  const m = findItemById(id);
+  if(!m) return;
+  if(activeProfile?.isKids && !isItemKidsSafe(m)){
+    alert("Este título não está disponível no perfil Kids.");
+    return;
+  }
+  if(!canWatchItem(m)){
+    alert(getVipLockMessage(m));
+    openDetail(m.id, true, "modal");
+    return;
+  }
+
+  recordView(m);
+  show("player");
+  const rawUrl = episode ? episode.videoUrl : m.videoUrl;
+  const fallbackEmbed = episode
+    ? (m.tmdbId ? buildSeriesEpisodeEmbedUrl(m.tmdbId, episode.seasonNumber || 1, episode.episodeNumber || 1) : "")
+    : (m.tmdbId ? buildMovieEmbedUrl(m.tmdbId) : "");
+  const effectiveRawUrl = migrateUrlToNewMyEmbed(rawUrl || fallbackEmbed, m, episode);
+
+  const title = getDisplayTitle(m);
+  const label = episode ? `${title} — T${episode.seasonNumber}·E${episode.episodeNumber} (${episode.name})` : title;
+  const playerKey = episode ? `${m.id}_s${episode.seasonNumber}_e${episode.episodeNumber}` : m.id;
+  const savedProg = readAllProgress()[playerKey];
+  const resumeSec = savedProg?.time ? Math.max(0, Number(savedProg.time) - 3) : 0;
+
+  setBrowserRoute(m, false);
+  document.title = `${label} · BRYANFLIX`;
+
+  const embedSrc = isAllowedEmbedUrl(effectiveRawUrl);
+  const isMp4 = isDirectVideoFile(effectiveRawUrl);
+
+  let mediaHtml = "";
+  if(embedSrc){
+    mediaHtml = `<iframe class="player-frame" id="embedPlayerFrame" src="${escapeHtml(embedSrc)}" title="Reprodutor: ${escapeHtml(label)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`;
+  }else if(isMp4 || effectiveRawUrl){
+    mediaHtml = `<video id="videoPlayer" controls autoplay playsinline src="${escapeHtml(effectiveRawUrl)}"></video>`;
+  }else{
+    mediaHtml = `<div class="empty">Nenhum vídeo ou embed válido configurado para este título.</div>`;
+  }
+
+  $("playerView").innerHTML = `<button class="secondary" id="backDetail">← Voltar</button>
+    <h2 style="margin-top:14px">${escapeHtml(label)}</h2>
+    ${resumeSec > 5 ? `<div class="notice">Retomando de aproximadamente ${Math.floor(resumeSec / 60)}m ${Math.floor(resumeSec % 60)}s no perfil ${escapeHtml(activeProfile?.name || "")}.</div>` : ""}
+    ${mediaHtml}
+    <p class="muted" style="margin-top:12px">${escapeHtml(episode?.overview || m.description || "")}</p>`;
+
+  $("backDetail").onclick = () => {
+    if(opts.fromMoviePage) renderDetail(m.id, "page");
+    else openDetail(m.id, true, "modal");
+  };
+
+  const vid = $("videoPlayer");
+  if(vid){
+    vid.addEventListener("loadedmetadata", () => {
+      if(resumeSec > 0 && vid.duration && resumeSec < vid.duration - 5){
+        try{ vid.currentTime = resumeSec; }catch(e){}
+      }
+    });
+    const persistNow = () => {
+      if(vid.currentTime > 0) saveProgressEntry(playerKey, vid.currentTime, vid.duration || 0);
+    };
+    vid.addEventListener("timeupdate", () => {
+      if(Math.floor(vid.currentTime) % 5 === 0) persistNow();
+    });
+    vid.addEventListener("pause", persistNow);
+    vid.addEventListener("ended", () => saveProgressEntry(playerKey, vid.duration || 1, vid.duration || 1));
+  }else if(embedSrc){
+    let elapsed = Number(savedProg?.time) || 0;
+    const estDur = episode ? (Number(episode.runtime) || 42) * 60 : (Number(m.runtime) || 105) * 60;
+    saveProgressEntry(playerKey, Math.max(15, elapsed), estDur);
+    watchInterval = setInterval(() => {
+      elapsed += 10;
+      saveProgressEntry(playerKey, elapsed, estDur);
+    }, 10000);
+  }
+}
+
+function renderSearchSuggestions(){
+  const q = $("search").value.trim().toLowerCase();
+  const box = $("searchSuggestions");
+  if(!q){ box.classList.add("hidden"); box.innerHTML = ""; return; }
+  const matches = getAllVisibleCatalog().filter(m =>
+    getDisplayTitle(m).toLowerCase().includes(q)
+    || (m.title || "").toLowerCase().includes(q)
+    || (m.originalTitle || "").toLowerCase().includes(q)
+    || (m.genres || "").toLowerCase().includes(q)
+  ).slice(0, 7);
+  if(!matches.length){ box.classList.add("hidden"); box.innerHTML = ""; return; }
+  box.innerHTML = matches.map(m => `<div class="suggestion-item" data-sugg-id="${escapeHtml(m.id)}">
+    ${(m.coverUrl || m.backdropUrl) ? `<img src="${escapeHtml(m.coverUrl || m.backdropUrl)}" alt="">` : ""}
+    <div><strong style="display:block;font-size:13px">${escapeHtml(getDisplayTitle(m))}</strong><small class="muted">${escapeHtml(getEffectiveCategory(m))}${m.releaseYear ? ` · ${escapeHtml(m.releaseYear)}` : ""}</small></div>
+  </div>`).join("");
+  box.classList.remove("hidden");
+  box.querySelectorAll("[data-sugg-id]").forEach(el => {
+    el.onclick = () => {
+      box.classList.add("hidden");
+      openDetail(el.dataset.suggId, true, "modal");
+    };
+  });
+}
+
+function setAdminSectionTab(sectionKey){
+  $("adminCatalogSection").classList.toggle("hidden", sectionKey !== "catalog");
+  $("adminBulkSection").classList.toggle("hidden", sectionKey !== "bulk");
+  $("adminVipSection").classList.toggle("hidden", sectionKey !== "vip");
+  $("adminAccountsSection").classList.toggle("hidden", sectionKey !== "accounts");
+
+  $("adminTabCatalogBtn").classList.toggle("secondary", sectionKey !== "catalog");
+  $("adminTabBulkBtn").classList.toggle("secondary", sectionKey !== "bulk");
+  $("adminTabVipBtn").classList.toggle("secondary", sectionKey !== "vip");
+  $("adminTabAccountsBtn").classList.toggle("secondary", sectionKey !== "accounts");
+
+  if(sectionKey === "vip") renderVipManagementTable();
+  if(sectionKey === "accounts") renderAccountsManagementTable();
+  if(sectionKey === "bulk") renderBulkHistoryList();
+}
+
+const BULK_MAX_TITLES = 25;
+let bulkItemsState = [];
+let bulkCancelled = false;
+let bulkBusy = false;
+
+function readBulkHistory(){
+  try{
+    const arr = JSON.parse(localStorage.getItem(bulkHistoryKey) || "[]");
+    return Array.isArray(arr) ? arr : [];
+  }catch{ return []; }
+}
+
+function appendBulkHistoryEntry(entry){
+  const cur = readBulkHistory();
+  cur.unshift({ ...entry, dateStr: new Date().toLocaleString("pt-BR") });
+  localStorage.setItem(bulkHistoryKey, JSON.stringify(cur.slice(0, 30)));
+  renderBulkHistoryList();
+}
+
+function renderBulkHistoryList(){
+  const box = $("bulkHistoryList");
+  if(!box) return;
+  const hist = readBulkHistory();
+  if(!hist.length){
+    box.innerHTML = `<div class="muted">Nenhuma pesquisa ou publicação em massa registrada ainda.</div>`;
+    return;
+  }
+  box.innerHTML = hist.map(h => `
+    <div class="bulk-history-item">
+      <div>
+        <strong>${escapeHtml(h.dateStr || "")}</strong> — <span class="muted">${escapeHtml(h.summary || "")}</span>
+      </div>
+      <span class="tmdb-chip">${escapeHtml(`${h.publishedCount || 0} publicados`)}</span>
+    </div>
+  `).join("");
+}
+
+function parseBulkTitlesInput(rawText){
+  const parts = String(rawText || "")
+    .split(/[\n,;]+/)
+    .map(s => s.trim())
+    .filter(Boolean);
+  const seen = new Set();
+  const unique = [];
+  for(const p of parts){
+    const k = normalizeTitle(p);
+    if(!k || seen.has(k)) continue;
+    seen.add(k);
+    unique.push(p);
+  }
+  return unique;
+}
+
+function setBulkProgress(current, total, label){
+  const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
+  if($("bulkProgressFill")) $("bulkProgressFill").style.width = `${pct}%`;
+  if($("bulkProgressLabel")) $("bulkProgressLabel").textContent = label || "";
+  if($("bulkProgressCount")) $("bulkProgressCount").textContent = `${current} / ${total}`;
+}
+
+function setBulkReport(text, isError = false){
+  const box = $("bulkReportSummary");
+  if(!box) return;
+  box.textContent = text;
+  box.classList.remove("hidden");
+  box.style.borderColor = isError ? "#c93b55" : "#2d64b8";
+  box.style.color = isError ? "#ffc4cf" : "#cfe3ff";
+}
+
+function resolveBulkCategory(kind, itemObj, overrideVal){
+  if(overrideVal && overrideVal !== "auto") return overrideVal;
+  if(kind === "tv") return "Séries";
+  const rDate = String(itemObj.release_date || "").trim();
+  const isVipWindow = Boolean(rDate && rDate >= VIP_LAUNCH_BASELINE_DATE && (Date.now() < parseDateOnlyMs(rDate) + VIP_WINDOW_DAYS * DAY_MS));
+  if(isVipWindow) return "VIP";
+  if(rDate.slice(0, 4) === getCurrentYearStr()) return "Lançamentos";
+  return "Filmes";
+}
+
+async function handleBulkSearchSend(){
+  if(bulkBusy) return;
+  const raw = $("bulkChatInput").value;
+  const parsed = parseBulkTitlesInput(raw);
+  if(!parsed.length){
+    setBulkReport("Digite pelo menos 1 título (um por linha ou separados por vírgula).", true);
+    return;
+  }
+  if(parsed.length > BULK_MAX_TITLES){
+    setBulkReport(`Limite excedido: envie no máximo ${BULK_MAX_TITLES} títulos por vez (você enviou ${parsed.length}).`, true);
+    return;
+  }
+
+  bulkCancelled = false;
+  bulkBusy = true;
+  bulkItemsState = [];
+  $("bulkPreviewArea").classList.remove("hidden");
+  $("bulkPreviewGrid").innerHTML = "";
+  $("bulkPublishAllBtn").disabled = true;
+  $("bulkCancelBtn").disabled = false;
+  $("bulkSearchSendBtn").disabled = true;
+
+  const overrideCat = $("bulkCategoryOverride").value;
+  let foundCount = 0;
+  let notFoundCount = 0;
+  let alreadyExistsCount = 0;
+
+  for(let i = 0; i < parsed.length; i++){
+    if(bulkCancelled){
+      setBulkReport("Pesquisa cancelada pelo administrador.", true);
+      break;
+    }
+    const queryTitle = parsed[i];
+    setBulkProgress(i, parsed.length, `Pesquisando no TMDB: ${queryTitle}...`);
+
+    try{
+      const [mRes, tRes] = await Promise.all([
+        tmdbRequest(`/search/movie?include_adult=false&query=${encodeURIComponent(queryTitle)}&page=1`),
+        tmdbRequest(`/search/tv?include_adult=false&query=${encodeURIComponent(queryTitle)}&page=1`)
+      ]);
+
+      const mBest = (mRes.results || [])[0] || null;
+      const tBest = (tRes.results || [])[0] || null;
+      const useTv = Boolean(
+        tBest && (!mBest || (Number(tBest.popularity || 0) > Number(mBest.popularity || 0) * 1.15))
+      );
+      const chosen = useTv ? tBest : mBest;
+
+      if(!chosen){
+        notFoundCount++;
+        bulkItemsState.push({
+          uid: `bulk_${i}_${Date.now()}`,
+          query: queryTitle,
+          status: "not_found",
+          selected: false,
+          kind: "movie",
+          tmdbId: "",
+          title: queryTitle,
+          category: "Filmes",
+          coverUrl: "",
+          record: null
+        });
+      }else{
+        const kind = useTv ? "tv" : "movie";
+        const tid = String(chosen.id);
+        const ptTitle = translateTitleToPortugueseSync(chosen.title || chosen.name || queryTitle);
+        const relDate = chosen.release_date || chosen.first_air_date || "";
+        const already = isAlreadyInCatalog(tid, ptTitle, kind);
+        const cat = resolveBulkCategory(kind, chosen, overrideCat);
+        const isVipWindow = cat === "VIP";
+
+        let details = chosen;
+        let episodes = undefined;
+        try{
+          details = await tmdbRequest(`/${kind}/${encodeURIComponent(tid)}`);
+          if(kind === "tv"){
+            episodes = await fetchAllEpisodesForTvId(tid, details.seasons);
+          }
+        }catch{}
+
+        const credits = await fetchTmdbCredits(kind, tid);
+        const record = {
+          tmdbId: tid,
+          tmdbType: kind,
+          title: ptTitle,
+          originalTitle: details.original_title || details.original_name || chosen.original_title || chosen.original_name || "",
+          description: getCuratedSynopsis(ptTitle, details.original_title || details.original_name, details.overview || chosen.overview),
+          category: cat,
+          isNew: isVipWindow || relDate.slice(0, 4) === getCurrentYearStr(),
+          isVipRelease: isVipWindow,
+          vipLaunchedAt: isVipWindow ? (relDate || getTodayStr()) : "",
+          coverUrl: tmdbImg(details.poster_path || chosen.poster_path),
+          backdropUrl: tmdbImg(details.backdrop_path || chosen.backdrop_path, "w1280"),
+          releaseYear: relDate.slice(0, 4),
+          releaseDate: relDate,
+          voteAverage: details.vote_average || chosen.vote_average || "",
+          popularity: details.popularity || chosen.popularity || 0,
+          genres: (details.genres || []).map(g => g.name).join(" · ") || (kind === "tv" ? "Séries" : "Filmes"),
+          runtime: details.runtime || (Array.isArray(details.episode_run_time) ? details.episode_run_time[0] : 0) || 0,
+          cast: credits.cast.join(", "),
+          directors: credits.directors.join(", "),
+          videoUrl: kind === "movie" ? buildMovieEmbedUrl(tid) : "",
+          episodes,
+          updatedAt: new Date().toISOString()
+        };
+
+        if(already){
+          alreadyExistsCount++;
+        }else{
+          foundCount++;
+        }
+
+        bulkItemsState.push({
+          uid: `bulk_${i}_${Date.now()}`,
+          query: queryTitle,
+          status: already ? "duplicate" : "ready",
+          selected: !already,
+          kind,
+          tmdbId: tid,
+          title: ptTitle,
+          category: cat,
+          coverUrl: record.coverUrl,
+          record
+        });
+      }
+    }catch(err){
+      notFoundCount++;
+      bulkItemsState.push({
+        uid: `bulk_${i}_${Date.now()}`,
+        query: queryTitle,
+        status: "not_found",
+        selected: false,
+        kind: "movie",
+        tmdbId: "",
+        title: queryTitle,
+        category: "Filmes",
+        coverUrl: "",
+        record: null
+      });
+    }
+
+    setBulkProgress(i + 1, parsed.length, `Concluído ${i + 1} de ${parsed.length}: ${queryTitle}`);
+    renderBulkPreviewCards();
+  }
+
+  bulkBusy = false;
+  $("bulkCancelBtn").disabled = true;
+  $("bulkSearchSendBtn").disabled = false;
+  const selectableCount = bulkItemsState.filter(x => x.record && x.status === "ready").length;
+  $("bulkPublishAllBtn").disabled = selectableCount === 0;
+
+  const summaryText = `Busca concluída (${parsed.length} título(s)): ${foundCount} novo(s) pronto(s), ${alreadyExistsCount} já existente(s), ${notFoundCount} não encontrado(s).`;
+  setBulkReport(summaryText, false);
+  appendBulkHistoryEntry({
+    summary: summaryText,
+    publishedCount: 0
+  });
+}
+
+function renderBulkPreviewCards(){
+  const grid = $("bulkPreviewGrid");
+  if(!grid) return;
+  if(!bulkItemsState.length){
+    grid.innerHTML = `<div class="muted">Nenhum item na prévia.</div>`;
+    return;
+  }
+  grid.innerHTML = bulkItemsState.map(item => {
+    const isNotFound = item.status === "not_found";
+    const isDup = item.status === "duplicate";
+    const statusBadge = isNotFound
+      ? `<span class="tmdb-chip" style="background:#591928;border-color:#b83956">Não encontrado</span>`
+      : isDup
+        ? `<span class="tmdb-chip" style="background:#382e12;border-color:#9e8328">Já existe no catálogo</span>`
+        : `<span class="tmdb-chip" style="background:#13386b;border-color:#3a7bd5">${escapeHtml(item.kind === "tv" ? "Série" : "Filme")} · ${escapeHtml(item.category)}</span>`;
+
+    return `<div class="bulk-preview-card ${isNotFound ? "not-found" : ""}">
+      <input type="checkbox" data-bulk-check="${escapeHtml(item.uid)}" ${item.selected ? "checked" : ""} ${(isNotFound || isDup) ? "disabled" : ""} style="margin-top:4px;cursor:pointer">
+      ${item.coverUrl ? `<img src="${escapeHtml(item.coverUrl)}" alt="${escapeHtml(item.title)}">` : `<div style="width:52px;height:78px;border-radius:6px;background:#162238;display:flex;align-items:center;justify-content:center;font-size:11px;color:#8fa8cc;flex:0 0 auto">Sem capa</div>`}
+      <div style="flex:1;min-width:0">
+        <strong style="display:block;font-size:14px">${escapeHtml(item.title)}</strong>
+        <small class="muted" style="display:block;margin:2px 0">Busca: "${escapeHtml(item.query)}"${item.tmdbId ? ` · ID: ${escapeHtml(item.tmdbId)}` : ""}</small>
+        <div style="margin-top:6px">${statusBadge}</div>
+      </div>
+    </div>`;
+  }).join("");
+
+  grid.querySelectorAll("[data-bulk-check]").forEach(cb => {
+    cb.onchange = () => {
+      const target = bulkItemsState.find(x => x.uid === cb.dataset.bulkCheck);
+      if(target) target.selected = cb.checked;
+    };
+  });
+}
+
+async function publishBulkItems(onlySelected = true){
+  if(bulkBusy) return;
+  const targets = bulkItemsState.filter(x => x.record && (onlySelected ? x.selected : x.status === "ready"));
+  if(!targets.length){
+    setBulkReport("Nenhum título novo selecionado para publicar.", true);
+    return;
+  }
+
+  bulkCancelled = false;
+  bulkBusy = true;
+  $("bulkCancelBtn").disabled = false;
+  $("bulkPublishAllBtn").disabled = true;
+  $("bulkPublishSelectedBtn").disabled = true;
+  $("bulkSearchSendBtn").disabled = true;
+
+  let publishedCount = 0;
+
+  for(let i = 0; i < targets.length; i++){
+    if(bulkCancelled){
+      setBulkReport(`Publicação cancelada após ${publishedCount} título(s).`, true);
+      break;
+    }
+    const bItem = targets[i];
+    setBulkProgress(i, targets.length, `Publicando ${i + 1} de ${targets.length}: ${bItem.title}...`);
+
+    if(isAlreadyInCatalog(bItem.tmdbId, bItem.title, bItem.kind)){
+      bItem.status = "duplicate";
+      bItem.selected = false;
+      continue;
+    }
+
+    const baseDoc = {
+      ...bItem.record,
+      id: (bItem.kind === "tv" ? "s_" : "m_") + (bItem.tmdbId || Date.now()) + "_" + Math.random().toString(36).slice(2, 6),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
+    };
+
+    try{
+      if(localMode){
+        movies.unshift(baseDoc);
+        saveLocal();
+      }else if(user && isAdminAuthorized() && db){
+        const ref = await addDoc(collection(db, "movies"), { ...baseDoc, createdAt: serverTimestamp() });
+        baseDoc.id = ref.id;
+        movies.unshift(baseDoc);
+        saveLocal();
+      }else{
+        movies.unshift(baseDoc);
+        saveLocal();
+      }
+      await notifyDiscordForPublishedRecord(baseDoc, null);
+      bItem.status = "duplicate";
+      bItem.selected = false;
+      publishedCount++;
+    }catch(err){
+      setBulkReport(`Erro ao publicar "${bItem.title}": ${err.message || err}`, true);
+    }
+
+    setBulkProgress(i + 1, targets.length, `Publicado ${i + 1} de ${targets.length}: ${bItem.title}`);
+    renderBulkPreviewCards();
+  }
+
+  bulkBusy = false;
+  $("bulkCancelBtn").disabled = true;
+  $("bulkPublishSelectedBtn").disabled = false;
+  $("bulkSearchSendBtn").disabled = false;
+  $("bulkPublishAllBtn").disabled = !bulkItemsState.some(x => x.record && x.status === "ready");
+
+  const finalMsg = `Publicação em massa concluída: ${publishedCount} título(s) publicado(s) no catálogo.`;
+  setBulkReport(finalMsg, false);
+  appendBulkHistoryEntry({
+    summary: finalMsg,
+    publishedCount
+  });
+  renderCatalog();
+  renderAdmin();
+}
+
+function getAllAccountsList(){
+  const map = new Map();
+  for(const loc of readLocalAccounts()){
+    if(loc && loc.accountName) map.set(String(loc.accountName).toLowerCase(), loc);
+  }
+  for(const c of accountsCache){
+    if(c && c.accountName) map.set(String(c.accountName).toLowerCase(), c);
+  }
+  if(currentAccount && currentAccount.accountName){
+    map.set(String(currentAccount.accountName).toLowerCase(), currentAccount);
+  }
+  return [...map.values()];
+}
+
+async function grantOrRenewVipForAccount(accountNameInput, daysVal, customExpiresLocal){
+  const cleanName = String(accountNameInput || "").trim();
+  if(!cleanName){
+    return { ok: false, message: "Informe o nome da conta." };
+  }
+  const acc = await fetchAccountByName(cleanName);
+  const targetAccountId = acc?.id || ("acc_" + cleanName.toLowerCase());
+  const targetAccountName = acc?.accountName || cleanName;
+
+  const now = new Date();
+  let expiresAtIso = "";
+  if(customExpiresLocal){
+    const parsed = new Date(customExpiresLocal);
+    if(Number.isNaN(parsed.getTime())){
+      return { ok: false, message: "Data e horário de vencimento inválidos." };
+    }
+    expiresAtIso = parsed.toISOString();
+  }else{
+    const days = Math.max(1, Number(daysVal) || 30);
+    expiresAtIso = new Date(now.getTime() + days * DAY_MS).toISOString();
+  }
+
+  const vipRec = {
+    accountId: targetAccountId,
+    accountName: targetAccountName,
+    status: "VIP ATIVO",
+    startedAt: now.toISOString(),
+    expiresAt: expiresAtIso,
+    grantedBy: user?.email || ADMIN_EMAIL,
+    updatedAt: now.toISOString()
+  };
+
+  vipCache[targetAccountId] = vipRec;
+  vipCache[targetAccountName.toLowerCase()] = vipRec;
+  const localMap = readLocalVipMap();
+  localMap[targetAccountId] = vipRec;
+  localMap[targetAccountName.toLowerCase()] = vipRec;
+  writeLocalVipMap(localMap);
+
+  if(!localMode && db){
+    try{
+      await setDoc(doc(db, "vip_subscriptions", targetAccountId), vipRec, { merge: true });
+      await setDoc(doc(db, "vip_subscriptions", targetAccountName.toLowerCase()), vipRec, { merge: true });
+    }catch(e){
+      return { ok: false, message: `Erro ao salvar VIP no servidor: ${e.message || e}` };
+    }
+  }
+
+  if(currentAccount && (currentAccount.id === targetAccountId || String(currentAccount.accountName).toLowerCase() === targetAccountName.toLowerCase())){
+    activeVipRecord = vipRec;
+    applyVipAndAdState();
+  }
+
+  return { ok: true, message: `VIP ATIVO concedido para a conta ${targetAccountName} até ${new Date(expiresAtIso).toLocaleString("pt-BR")}.` };
+}
+
+async function revokeVipForAccount(accountNameInput){
+  const cleanName = String(accountNameInput || "").trim();
+  if(!cleanName) return { ok: false, message: "Informe o nome da conta para remover o VIP." };
+  const acc = await fetchAccountByName(cleanName);
+  const targetAccountId = acc?.id || ("acc_" + cleanName.toLowerCase());
+  const targetAccountName = acc?.accountName || cleanName;
+
+  const revokedRec = {
+    accountId: targetAccountId,
+    accountName: targetAccountName,
+    status: "REVOGADO",
+    expiresAt: new Date().toISOString(),
+    revokedBy: user?.email || ADMIN_EMAIL,
+    updatedAt: new Date().toISOString()
+  };
+
+  vipCache[targetAccountId] = revokedRec;
+  vipCache[targetAccountName.toLowerCase()] = revokedRec;
+  const localMap = readLocalVipMap();
+  localMap[targetAccountId] = revokedRec;
+  localMap[targetAccountName.toLowerCase()] = revokedRec;
+  writeLocalVipMap(localMap);
+
+  if(!localMode && db){
+    try{
+      await setDoc(doc(db, "vip_subscriptions", targetAccountId), revokedRec, { merge: true });
+      await setDoc(doc(db, "vip_subscriptions", targetAccountName.toLowerCase()), revokedRec, { merge: true });
+    }catch(e){
+      return { ok: false, message: `Erro ao revogar VIP no servidor: ${e.message || e}` };
+    }
+  }
+
+  if(currentAccount && (currentAccount.id === targetAccountId || String(currentAccount.accountName).toLowerCase() === targetAccountName.toLowerCase())){
+    activeVipRecord = { ...revokedRec, status: "VIP EXPIRADO" };
+    applyVipAndAdState();
+  }
+
+  return { ok: true, message: `VIP removido manualmente para a conta ${targetAccountName}.` };
 }
 
 function setVipAdminMessage(text, isError = false){
@@ -5049,672 +5522,261 @@ function setVipAdminMessage(text, isError = false){
   el.style.color = isError ? "#ffc4cf" : "#cfe3ff";
 }
 
-async function grantOrRenewVipToAccount(targetName, daysVal, customExpiresLocal){
-  if(!canWriteAdminCatalog()){
-    setVipAdminMessage("Acesso restrito ao administrador autenticado.", true);
-    return;
-  }
-  const cleanName = String(targetName || $("vipSearchAccountInput").value || "").trim();
-  if(!cleanName){
-    setVipAdminMessage("Informe o nome da conta.", true);
-    return;
-  }
-  const acc = await fetchAccountByName(cleanName);
-  if(!acc){
-    setVipAdminMessage(`Conta "${cleanName}" não encontrada.`, true);
-    return;
-  }
-
-  let expiresAtIso = "";
-  if(customExpiresLocal){
-    const parsed = new Date(customExpiresLocal).getTime();
-    if(Number.isNaN(parsed) || parsed <= Date.now()){
-      setVipAdminMessage("Escolha uma data e horário futuros para o vencimento do VIP.", true);
-      return;
-    }
-    expiresAtIso = new Date(parsed).toISOString();
-  }else{
-    const days = Math.max(1, Math.min(3650, Number(daysVal || $("vipDaysInput").value) || 30));
-    const currentRec = getMatchedVipRecord(acc.id, acc.accountName);
-    const currentExpMs = currentRec?.expiresAt ? new Date(currentRec.expiresAt).getTime() : 0;
-    const baseMs = (currentRec?.status !== "REVOGADO" && currentExpMs > Date.now()) ? currentExpMs : Date.now();
-    expiresAtIso = new Date(baseMs + days * DAY_MS).toISOString();
-  }
-
-  const nowIso = new Date().toISOString();
-  const adminEmailLabel = user?.email || ADMIN_EMAIL || "admin";
-  const vipRecord = {
-    id: acc.id,
-    accountId: acc.id,
-    accountName: acc.accountName,
-    status: "VIP ATIVO",
-    startedAt: nowIso,
-    expiresAt: expiresAtIso,
-    updatedAt: nowIso,
-    grantedBy: adminEmailLabel
-  };
-
-  const map = readLocalVipMap();
-  map[acc.id] = vipRecord;
-  map[acc.accountName.toLowerCase()] = vipRecord;
-  writeLocalVipMap(map);
-  vipCache[acc.id] = vipRecord;
-  vipCache[acc.accountName.toLowerCase()] = vipRecord;
-
-  if(!localMode && db){
-    try{
-      await setDoc(doc(db, "vip_subscriptions", acc.id), vipRecord, { merge: true });
-      await setDoc(doc(db, "vip_subscriptions", acc.accountName.toLowerCase()), vipRecord, { merge: true });
-    }catch(e){
-      setVipAdminMessage(`Erro ao gravar VIP no Firestore: ${e.message || e}`, true);
-      return;
-    }
-  }
-
-  if(currentAccount && (currentAccount.id === acc.id || currentAccount.accountName.toLowerCase() === acc.accountName.toLowerCase())){
-    activeVipRecord = vipRecord;
-    applyVipAndAdState();
-  }
-  setVipAdminMessage(`VIP ATIVO concedido para ${acc.accountName} até ${formatDateBr(expiresAtIso)}.`);
-  renderVipManagementTable();
-  renderAccountsManagementTable();
-}
-
-async function revokeVipFromAccount(targetName){
-  if(!canWriteAdminCatalog()){
-    setVipAdminMessage("Acesso restrito ao administrador autenticado.", true);
-    return;
-  }
-  const cleanName = String(targetName || $("vipSearchAccountInput").value || "").trim();
-  if(!cleanName){
-    setVipAdminMessage("Informe o nome da conta.", true);
-    return;
-  }
-  const acc = await fetchAccountByName(cleanName);
-  if(!acc){
-    setVipAdminMessage(`Conta "${cleanName}" não encontrada.`, true);
-    return;
-  }
-
-  const nowIso = new Date().toISOString();
-  const revokedRecord = {
-    id: acc.id,
-    accountId: acc.id,
-    accountName: acc.accountName,
-    status: "VIP EXPIRADO",
-    expiresAt: nowIso,
-    revokedAt: nowIso,
-    updatedAt: nowIso,
-    revokedBy: user?.email || ADMIN_EMAIL || "admin"
-  };
-
-  const map = readLocalVipMap();
-  map[acc.id] = revokedRecord;
-  map[acc.accountName.toLowerCase()] = revokedRecord;
-  writeLocalVipMap(map);
-  vipCache[acc.id] = revokedRecord;
-  vipCache[acc.accountName.toLowerCase()] = revokedRecord;
-
-  if(!localMode && db){
-    try{
-      await setDoc(doc(db, "vip_subscriptions", acc.id), revokedRecord, { merge: true });
-      await setDoc(doc(db, "vip_subscriptions", acc.accountName.toLowerCase()), revokedRecord, { merge: true });
-    }catch(e){
-      setVipAdminMessage(`Erro ao revogar VIP no Firestore: ${e.message || e}`, true);
-      return;
-    }
-  }
-
-  if(currentAccount && (currentAccount.id === acc.id || currentAccount.accountName.toLowerCase() === acc.accountName.toLowerCase())){
-    activeVipRecord = revokedRecord;
-    applyVipAndAdState();
-  }
-  setVipAdminMessage(`VIP removido manualmente da conta ${acc.accountName}.`);
-  renderVipManagementTable();
-  renderAccountsManagementTable();
-}
-
 function renderVipManagementTable(){
   const tbody = $("vipAccountsTbody");
   if(!tbody) return;
-  const query = String($("vipSearchAccountInput")?.value || "").trim().toLowerCase();
+  const query = ($("vipSearchAccountInput")?.value || "").trim().toLowerCase();
   const statusFilter = $("vipFilterStatusSelect")?.value || "all";
+  const allAccs = getAllAccountsList();
 
-  const rows = getAllAccountsForAdmin()
-    .filter(acc => !query || String(acc.accountName || "").toLowerCase().includes(query) || String(acc.id || "").toLowerCase().includes(query))
-    .map(acc => {
-      const rec = getMatchedVipRecord(acc.id, acc.accountName);
-      const ev = evaluateVipRecordObj(rec);
-      return { acc, rec: ev.record, status: ev.status, active: ev.active };
-    })
-    .filter(item => {
-      if(statusFilter === "active") return item.active;
-      if(statusFilter === "expired") return !item.active;
-      return true;
-    });
-
-  tbody.innerHTML = rows.map(({ acc, rec, status, active }) => `
-    <tr>
-      <td><strong>${escapeHtml(acc.accountName)}</strong></td>
-      <td><span class="vip-badge ${active ? "" : "expired"}">${escapeHtml(status)}</span></td>
-      <td>${escapeHtml(formatDateBr(rec?.startedAt))}</td>
-      <td>${escapeHtml(formatDateBr(rec?.expiresAt))}</td>
-      <td>${escapeHtml(rec?.grantedBy || rec?.revokedBy || "—")}</td>
-      <td style="display:flex;gap:6px;flex-wrap:wrap">
-        <button type="button" data-vip-grant="${escapeHtml(acc.accountName)}" style="padding:5px 9px;font-size:12px">+30d VIP</button>
-        <button type="button" class="danger" data-vip-revoke="${escapeHtml(acc.accountName)}" style="padding:5px 9px;font-size:12px">Remover</button>
-      </td>
-    </tr>
-  `).join("") || '<tr><td colspan="6" class="muted">Nenhuma conta encontrada para o filtro selecionado.</td></tr>';
-
-  tbody.querySelectorAll("[data-vip-grant]").forEach(btn => {
-    btn.onclick = () => grantOrRenewVipToAccount(btn.dataset.vipGrant, 30, "");
+  const rows = allAccs.filter(acc => {
+    const nameMatch = !query || String(acc.accountName || "").toLowerCase().includes(query) || String(acc.id || "").toLowerCase().includes(query);
+    if(!nameMatch) return false;
+    const rec = getMatchedVipRecord(acc.id, acc.accountName);
+    const ev = evaluateVipRecordObj(rec);
+    if(statusFilter === "active") return ev.active;
+    if(statusFilter === "expired") return !ev.active;
+    return true;
   });
-  tbody.querySelectorAll("[data-vip-revoke]").forEach(btn => {
-    btn.onclick = () => revokeVipFromAccount(btn.dataset.vipRevoke);
+
+  if(!rows.length){
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">Nenhuma conta encontrada para o filtro selecionado.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(acc => {
+    const rec = getMatchedVipRecord(acc.id, acc.accountName);
+    const ev = evaluateVipRecordObj(rec);
+    const statusBadge = ev.active
+      ? `<span class="vip-badge">VIP ATIVO</span>`
+      : `<span class="vip-badge expired">${escapeHtml(ev.status)}</span>`;
+    const startStr = rec?.startedAt ? new Date(rec.startedAt).toLocaleString("pt-BR") : "-";
+    const expStr = rec?.expiresAt ? new Date(rec.expiresAt).toLocaleString("pt-BR") : "-";
+    return `<tr>
+      <td><strong>${escapeHtml(acc.accountName)}</strong></td>
+      <td>${statusBadge}</td>
+      <td>${escapeHtml(startStr)}</td>
+      <td>${escapeHtml(expStr)}</td>
+      <td>${escapeHtml(rec?.grantedBy || ADMIN_EMAIL)}</td>
+      <td style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" data-quick-grant="${escapeHtml(acc.accountName)}" style="padding:5px 9px;font-size:12px">+Dias</button>
+        <button type="button" class="danger" data-quick-revoke="${escapeHtml(acc.accountName)}" style="padding:5px 9px;font-size:12px">Remover</button>
+      </td>
+    </tr>`;
+  }).join("");
+
+  tbody.querySelectorAll("[data-quick-grant]").forEach(btn => {
+    btn.onclick = async () => {
+      const accName = btn.dataset.quickGrant;
+      $("vipSearchAccountInput").value = accName;
+      const res = await grantOrRenewVipForAccount(accName, $("vipDaysInput").value, $("vipExpiresAtInput").value);
+      setVipAdminMessage(res.message, !res.ok);
+      renderVipManagementTable();
+      renderAccountsManagementTable();
+    };
+  });
+
+  tbody.querySelectorAll("[data-quick-revoke]").forEach(btn => {
+    btn.onclick = async () => {
+      const accName = btn.dataset.quickRevoke;
+      $("vipSearchAccountInput").value = accName;
+      const res = await revokeVipForAccount(accName);
+      setVipAdminMessage(res.message, !res.ok);
+      renderVipManagementTable();
+      renderAccountsManagementTable();
+    };
   });
 }
 
 function renderAccountsManagementTable(){
   const tbody = $("accountsAdminTbody");
   if(!tbody) return;
-  const q = String($("accountsSearchInput")?.value || "").trim().toLowerCase();
-  const list = getAllAccountsForAdmin().filter(acc =>
-    !q || String(acc.accountName || "").toLowerCase().includes(q) || String(acc.id || "").toLowerCase().includes(q)
+  const query = ($("accountsSearchInput")?.value || "").trim().toLowerCase();
+  const list = getAllAccountsList().filter(acc =>
+    !query || String(acc.accountName || "").toLowerCase().includes(query) || String(acc.id || "").toLowerCase().includes(query)
   );
 
+  if(!list.length){
+    tbody.innerHTML = `<tr><td colspan="7" class="muted">Nenhuma conta cadastrada encontrada.</td></tr>`;
+    return;
+  }
+
   tbody.innerHTML = list.map(acc => {
-    const profs = Array.isArray(acc.profiles) ? acc.profiles : [];
-    const typesSummary = profs.length
-      ? `${profs.length} (${profs.map(p => `${p.name}:${p.isKids ? "Kids" : "Normal"}`).join(", ")})`
-      : "0 perfis";
+    const profList = Array.isArray(acc.profiles) ? acc.profiles : [];
+    const kidsCount = profList.filter(p => p.isKids).length;
+    const normCount = profList.length - kidsCount;
+    const profSummary = `${profList.length}/${MAX_PROFILES_PER_ACCOUNT} (${normCount} Normal, ${kidsCount} Kids)`;
     const rec = getMatchedVipRecord(acc.id, acc.accountName);
     const ev = evaluateVipRecordObj(rec);
-
+    const createdStr = acc.createdAt ? new Date(acc.createdAt).toLocaleDateString("pt-BR") : "-";
+    const expStr = rec?.expiresAt ? new Date(rec.expiresAt).toLocaleString("pt-BR") : "-";
     return `<tr>
-      <td><small class="muted">${escapeHtml(acc.id)}</small></td>
+      <td><small class="muted">${escapeHtml(acc.id || "-")}</small></td>
       <td><strong>${escapeHtml(acc.accountName)}</strong></td>
-      <td>${escapeHtml(formatDateBr(acc.createdAt))}</td>
-      <td>${escapeHtml(typesSummary)}</td>
+      <td>${escapeHtml(createdStr)}</td>
+      <td>${escapeHtml(profSummary)}</td>
       <td><span class="vip-badge ${ev.active ? "" : "expired"}">${escapeHtml(ev.status)}</span></td>
-      <td>${escapeHtml(formatDateBr(ev.record?.expiresAt))}</td>
-      <td><button type="button" data-acc-quick-vip="${escapeHtml(acc.accountName)}" style="padding:5px 9px;font-size:12px">Dar VIP</button></td>
+      <td>${escapeHtml(expStr)}</td>
+      <td><button type="button" data-acc-vip-btn="${escapeHtml(acc.accountName)}" style="padding:5px 9px;font-size:12px">VIP</button></td>
     </tr>`;
-  }).join("") || '<tr><td colspan="7" class="muted">Nenhuma conta cadastrada.</td></tr>';
+  }).join("");
 
-  tbody.querySelectorAll("[data-acc-quick-vip]").forEach(btn => {
+  tbody.querySelectorAll("[data-acc-vip-btn]").forEach(btn => {
     btn.onclick = () => {
-      switchAdminTab("vip");
-      $("vipSearchAccountInput").value = btn.dataset.accQuickVip;
+      $("vipSearchAccountInput").value = btn.dataset.accVipBtn;
+      setAdminSectionTab("vip");
       renderVipManagementTable();
     };
   });
 }
 
-function switchAdminTab(tab){
-  $("adminCatalogSection").classList.toggle("hidden", tab !== "catalog");
-  $("adminBulkSection").classList.toggle("hidden", tab !== "bulk");
-  $("adminVipSection").classList.toggle("hidden", tab !== "vip");
-  $("adminAccountsSection").classList.toggle("hidden", tab !== "accounts");
-
-  $("adminTabCatalogBtn").classList.toggle("secondary", tab !== "catalog");
-  $("adminTabBulkBtn").classList.toggle("secondary", tab !== "bulk");
-  $("adminTabVipBtn").classList.toggle("secondary", tab !== "vip");
-  $("adminTabAccountsBtn").classList.toggle("secondary", tab !== "accounts");
-
-  if(tab === "vip") renderVipManagementTable();
-  if(tab === "accounts") renderAccountsManagementTable();
-  if(tab === "bulk") renderBulkHistory();
-}
-
-let bulkItems = [];
-let bulkSearchAbort = false;
-let bulkPublishAbort = false;
-let isBulkSearching = false;
-let isBulkPublishing = false;
-
-function readBulkHistory(){
-  try{
-    const arr = JSON.parse(localStorage.getItem(bulkHistoryKey) || "[]");
-    return Array.isArray(arr) ? arr : [];
-  }catch{ return []; }
-}
-function saveBulkHistoryEntry(entry){
-  try{
-    const list = [entry, ...readBulkHistory()].slice(0, 40);
-    localStorage.setItem(bulkHistoryKey, JSON.stringify(list));
-    renderBulkHistory();
-  }catch{}
-}
-function renderBulkHistory(){
-  const box = $("bulkHistoryList");
-  if(!box) return;
-  const list = readBulkHistory();
-  if(!list.length){
-    box.innerHTML = '<div class="muted">Nenhum lote processado ainda.</div>';
-    return;
-  }
-  box.innerHTML = list.map(item => `
-    <div class="bulk-history-item">
-      <div>
-        <strong>${escapeHtml(item.summary || "Lote TMDB")}</strong>
-        <div class="muted" style="font-size:12px">${escapeHtml((item.titles || []).join(", "))}</div>
-      </div>
-      <small class="muted">${escapeHtml(item.dateLabel || "")}</small>
-    </div>
-  `).join("");
-}
-
-function parseBulkTitlesInput(rawText){
-  const chunks = String(rawText || "").split(/[\n,]+/).map(s => s.trim()).filter(Boolean);
-  const seen = new Set();
-  const unique = [];
-  for(const ch of chunks){
-    const k = normalizeTitle(ch);
-    if(!k || seen.has(k)) continue;
-    seen.add(k);
-    unique.push(ch);
-  }
-  return unique;
-}
-
-function setBulkProgress(current, total, label){
-  const pct = total > 0 ? Math.min(100, Math.round((current / total) * 100)) : 0;
-  if($("bulkProgressFill")) $("bulkProgressFill").style.width = `${pct}%`;
-  if($("bulkProgressLabel") && label) $("bulkProgressLabel").textContent = label;
-  if($("bulkProgressCount")) $("bulkProgressCount").textContent = `${current} / ${total}`;
-}
-
-function setBulkReport(text, isError = false){
-  const el = $("bulkReportSummary");
-  if(!el) return;
-  el.textContent = text;
-  el.classList.remove("hidden");
-  el.style.borderColor = isError ? "#c93b55" : "#2d64b8";
-  el.style.color = isError ? "#ffc4cf" : "#cfe3ff";
-}
-
-function determineBulkItemCategory(kind, releaseDateStr, overrideMode){
-  if(overrideMode && overrideMode !== "auto"){
-    if(overrideMode === "VIP" && kind === "tv") return "Séries";
-    return overrideMode;
-  }
-  if(kind === "tv") return "Séries";
-  const rDate = String(releaseDateStr || "").trim();
-  const vipCandidate = { releaseDate: rDate, vipLaunchedAt: rDate, category: "VIP", isVipRelease: true };
-  if(rDate && rDate >= VIP_LAUNCH_BASELINE_DATE && isInVipEarlyWindow(vipCandidate)){
-    return "VIP";
-  }
-  if(rDate && rDate.slice(0, 4) === getCurrentYearStr()){
-    return "Lançamentos";
-  }
-  return "Filmes";
-}
-
-async function searchSingleTitleOnTmdb(queryTitle){
-  const [mRes, tRes] = await Promise.all([
-    tmdbRequest(`/search/movie?include_adult=false&query=${encodeURIComponent(queryTitle)}&page=1`).catch(() => ({ results: [] })),
-    tmdbRequest(`/search/tv?include_adult=false&query=${encodeURIComponent(queryTitle)}&page=1`).catch(() => ({ results: [] }))
-  ]);
-
-  const movieTop = (mRes.results || [])[0] || null;
-  const tvTop = (tRes.results || [])[0] || null;
-  if(!movieTop && !tvTop) return null;
-
-  const qNorm = normalizeTitle(queryTitle);
-  const mScore = movieTop
-    ? (normalizeTitle(movieTop.title) === qNorm || normalizeTitle(movieTop.original_title) === qNorm ? 1000 : 0) + Number(movieTop.popularity || 0)
-    : -1;
-  const tScore = tvTop
-    ? (normalizeTitle(tvTop.name) === qNorm || normalizeTitle(tvTop.original_name) === qNorm ? 1000 : 0) + Number(tvTop.popularity || 0)
-    : -1;
-
-  const chosenKind = tScore > mScore ? "tv" : "movie";
-  const chosenRaw = chosenKind === "tv" ? tvTop : movieTop;
-
-  try{
-    const det = await tmdbRequest(`/${chosenKind}/${chosenRaw.id}`);
-    return { kind: chosenKind, data: { ...chosenRaw, ...det } };
-  }catch{
-    return { kind: chosenKind, data: chosenRaw };
-  }
-}
-
-async function handleBulkSearchSend(){
-  if(isBulkSearching || isBulkPublishing) return;
-  const parsed = parseBulkTitlesInput($("bulkChatInput").value);
-  if(!parsed.length){
-    setBulkReport("Digite ao menos um título para pesquisar no TMDB.", true);
-    return;
-  }
-  if(parsed.length > 25){
-    setBulkReport(`Você enviou ${parsed.length} títulos. O limite por mensagem é de até 25 títulos.`, true);
-    return;
-  }
-
-  bulkSearchAbort = false;
-  isBulkSearching = true;
-  bulkItems = [];
-  $("bulkPreviewArea").classList.remove("hidden");
-  $("bulkPreviewGrid").innerHTML = "";
-  $("bulkPublishAllBtn").disabled = true;
-  $("bulkCancelBtn").disabled = false;
-  setBulkProgress(0, parsed.length, "Iniciando pesquisa em massa no TMDB...");
-
-  const overrideMode = $("bulkCategoryOverride").value;
-  let foundCount = 0;
-  let notFoundCount = 0;
-  let duplicateCount = 0;
-
-  for(let i = 0; i < parsed.length; i++){
-    if(bulkSearchAbort){
-      setBulkProgress(i, parsed.length, "Pesquisa cancelada pelo usuário.");
-      break;
-    }
-    const qTitle = parsed[i];
-    setBulkProgress(i, parsed.length, `Pesquisando (${i + 1}/${parsed.length}): ${qTitle}...`);
-
-    try{
-      const hit = await searchSingleTitleOnTmdb(qTitle);
-      if(!hit || !hit.data?.id){
-        notFoundCount++;
-        bulkItems.push({
-          uid: `bulk_${Date.now()}_${i}`,
-          queryTitle: qTitle,
-          status: "not_found",
-          selected: false,
-          reason: "Não encontrado no TMDB"
-        });
-      }else{
-        const { kind, data } = hit;
-        const tmdbId = String(data.id);
-        const rawTitle = data.title || data.name || qTitle;
-        const ptTitle = translateTitleToPortugueseSync(rawTitle);
-        const origTitle = data.original_title || data.original_name || rawTitle;
-        const relDate = data.release_date || data.first_air_date || "";
-        const already = isAlreadyInCatalog(tmdbId, ptTitle, kind);
-        const category = determineBulkItemCategory(kind, relDate, overrideMode);
-
-        let episodes = [];
-        if(kind === "tv"){
-          setBulkProgress(i, parsed.length, `Carregando temporadas e episódios de "${ptTitle}"...`);
-          episodes = await fetchAllEpisodesForTvId(tmdbId, data.seasons);
-        }
-
-        const record = {
-          tmdbId,
-          tmdbType: kind,
-          title: ptTitle,
-          originalTitle: origTitle,
-          description: getCuratedSynopsis(ptTitle, origTitle, data.overview),
-          category,
-          isNew: category === "Lançamentos" || category === "VIP",
-          isVipRelease: category === "VIP",
-          vipLaunchedAt: category === "VIP" ? (relDate || getTodayStr()) : "",
-          coverUrl: data.poster_path ? `https://image.tmdb.org/t/p/w500${data.poster_path}` : "",
-          backdropUrl: data.backdrop_path ? `https://image.tmdb.org/t/p/w1280${data.backdrop_path}` : "",
-          releaseYear: relDate.slice(0, 4),
-          releaseDate: relDate,
-          voteAverage: data.vote_average || "",
-          popularity: data.popularity || 0,
-          genres: (data.genres || []).map(g => g.name).join(" · ") || (kind === "tv" ? "Série · TMDB" : "Filme · TMDB"),
-          runtime: data.runtime || (Array.isArray(data.episode_run_time) ? data.episode_run_time[0] : 0) || 0,
-          videoUrl: kind === "movie" ? buildMovieEmbedUrl(tmdbId) : "",
-          episodes: kind === "tv" ? episodes : undefined
-        };
-
-        if(already){
-          duplicateCount++;
-          bulkItems.push({
-            uid: `bulk_${Date.now()}_${i}`,
-            queryTitle: qTitle,
-            status: "duplicate",
-            selected: false,
-            reason: "Já publicado no catálogo",
-            record
-          });
-        }else{
-          foundCount++;
-          bulkItems.push({
-            uid: `bulk_${Date.now()}_${i}`,
-            queryTitle: qTitle,
-            status: "ready",
-            selected: true,
-            reason: kind === "tv" ? `Série · ${episodes.length} episódio(s)` : "Filme pronto",
-            record
-          });
-        }
-      }
-    }catch(err){
-      notFoundCount++;
-      bulkItems.push({
-        uid: `bulk_${Date.now()}_${i}`,
-        queryTitle: qTitle,
-        status: "not_found",
-        selected: false,
-        reason: `Erro na busca: ${err.message || err}`
-      });
-    }
-
-    setBulkProgress(i + 1, parsed.length, `Concluído ${i + 1} de ${parsed.length}`);
-    renderBulkPreview();
-  }
-
-  isBulkSearching = false;
-  $("bulkCancelBtn").disabled = true;
-  $("bulkPublishAllBtn").disabled = !bulkItems.some(x => x.status === "ready");
-  setBulkReport(`Pesquisa concluída: ${foundCount} pronto(s), ${duplicateCount} duplicado(s) ignorado(s), ${notFoundCount} não encontrado(s).`);
-  saveBulkHistoryEntry({
-    summary: `Pesquisa: ${foundCount} prontos · ${duplicateCount} duplicados · ${notFoundCount} não encontrados`,
-    titles: parsed,
-    dateLabel: new Date().toLocaleString("pt-BR")
-  });
-}
-
-function renderBulkPreview(){
-  const grid = $("bulkPreviewGrid");
-  if(!grid) return;
-  if(!bulkItems.length){
-    grid.innerHTML = '<div class="muted">Nenhum item na prévia.</div>';
-    return;
-  }
-  grid.innerHTML = bulkItems.map((item, idx) => {
-    const isReady = item.status === "ready";
-    const isNotFound = item.status === "not_found";
-    const rec = item.record;
-    const titleText = rec?.title || item.queryTitle;
-    const epBadge = rec?.tmdbType === "tv" ? ` · ${(rec.episodes || []).length} eps` : "";
-    const statusLabel = isReady
-      ? `${rec.category}${epBadge} · ID ${rec.tmdbId}`
-      : item.reason;
-
-    return `<div class="bulk-preview-card ${isNotFound ? "not-found" : ""}">
-      <img src="${escapeHtml(rec?.coverUrl || rec?.backdropUrl || "")}" alt="${escapeHtml(titleText)}" onerror="this.style.opacity='.2'">
-      <div style="flex:1;min-width:0">
-        <label style="display:flex;align-items:flex-start;gap:7px;cursor:${isReady ? "pointer" : "default"}">
-          <input type="checkbox" data-bulk-chk="${idx}" ${item.selected ? "checked" : ""} ${isReady ? "" : "disabled"}>
-          <strong style="font-size:14px;line-height:1.25">${escapeHtml(titleText)}</strong>
-        </label>
-        <div class="muted" style="font-size:12px;margin-top:4px">${escapeHtml(statusLabel)}</div>
-        ${rec?.releaseYear ? `<small class="muted">Ano: ${escapeHtml(rec.releaseYear)}${rec.voteAverage ? ` · ★ ${escapeHtml(Number(rec.voteAverage).toFixed(1))}` : ""}</small>` : ""}
-      </div>
-    </div>`;
-  }).join("");
-
-  grid.querySelectorAll("[data-bulk-chk]").forEach(chk => {
-    chk.onchange = () => {
-      const idx = Number(chk.dataset.bulkChk);
-      if(bulkItems[idx]) bulkItems[idx].selected = chk.checked;
-    };
-  });
-}
-
-async function publishBulkItemsList(targetItems){
-  if(isBulkPublishing || isBulkSearching) return;
-  const toPublish = targetItems.filter(x => x.status === "ready" && x.record);
-  if(!toPublish.length){
-    setBulkReport("Nenhum título válido selecionado para publicar.", true);
-    return;
-  }
-
-  bulkPublishAbort = false;
-  isBulkPublishing = true;
-  $("bulkPublishAllBtn").disabled = true;
-  $("bulkPublishSelectedBtn").disabled = true;
-  $("bulkCancelBtn").disabled = false;
-
-  let publishedCount = 0;
-  let skippedDupCount = 0;
-
-  for(let i = 0; i < toPublish.length; i++){
-    if(bulkPublishAbort){
-      setBulkProgress(i, toPublish.length, "Publicação interrompida pelo usuário.");
-      break;
-    }
-    const item = toPublish[i];
-    const rec = item.record;
-    setBulkProgress(i, toPublish.length, `Publicando (${i + 1}/${toPublish.length}): ${rec.title}...`);
-
-    if(isAlreadyInCatalog(rec.tmdbId, rec.title, rec.tmdbType)){
-      skippedDupCount++;
-      item.status = "duplicate";
-      item.selected = false;
-      item.reason = "Já publicado no catálogo";
-      continue;
-    }
-
-    const newEntry = {
-      ...rec,
-      id: `bulk_${rec.tmdbType}_${rec.tmdbId}_${Date.now()}_${i}`,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
-
-    if(localMode){
-      movies.unshift(newEntry);
-      saveLocal();
-    }else if(user && isAdminAuthorized() && db){
-      const docRef = await addDoc(collection(db, "movies"), { ...newEntry, createdAt: serverTimestamp() });
-      newEntry.id = docRef.id;
-      movies.unshift(newEntry);
-      saveLocal();
-    }else{
-      movies.unshift(newEntry);
-      saveLocal();
-    }
-
-    await notifyDiscordForPublishedRecord(newEntry, null);
-    item.status = "published";
-    item.selected = false;
-    item.reason = "Publicado com sucesso";
-    publishedCount++;
-    setBulkProgress(i + 1, toPublish.length, `Publicado ${i + 1} de ${toPublish.length}: ${rec.title}`);
-  }
-
-  isBulkPublishing = false;
-  $("bulkCancelBtn").disabled = true;
-  $("bulkPublishSelectedBtn").disabled = false;
-  $("bulkPublishAllBtn").disabled = !bulkItems.some(x => x.status === "ready");
-  renderBulkPreview();
-  renderAdmin();
-  renderCatalog();
-  setBulkReport(`Publicação concluída: ${publishedCount} publicado(s), ${skippedDupCount} ignorado(s) por duplicidade.`);
-  saveBulkHistoryEntry({
-    summary: `Publicação: ${publishedCount} publicados · ${skippedDupCount} duplicados`,
-    titles: toPublish.map(x => x.record.title),
-    dateLabel: new Date().toLocaleString("pt-BR")
-  });
-}
-
-function renderAdmin(){
-  const adminOk = canWriteAdminCatalog();
-  $("adminSessionBadge").textContent = localMode
-    ? "Modo local (sem autenticação Firebase)"
-    : (user ? `${user.email}${isAdminAuthorized() ? " · Admin autorizado" : " · Sem permissão admin"}` : "Não autenticado");
-  $("loginBox").classList.toggle("hidden", adminOk);
-  $("adminPanel").classList.toggle("hidden", !adminOk);
-  if(!adminOk) return;
-
-  const manualCatalog = movies.filter(m => !String(m.id).startsWith("tmdb_"));
-  const totalSeriesCount = manualCatalog.filter(m => isSeriesCategory(m.category)).length;
-  const totalEpisodesCount = manualCatalog.filter(m => isSeriesCategory(m.category)).reduce((acc, s) => acc + (Array.isArray(s.episodes) ? s.episodes.length : 0), 0);
-  const viewsMap = getViewsMap();
-  const totalViews = Object.values(viewsMap).reduce((a, b) => a + (Number(b) || 0), 0);
-
-  $("adminStats").innerHTML = `<div class="stat-card"><small>Títulos manuais</small><strong>${manualCatalog.length}</strong></div>
-    <div class="stat-card"><small>Séries cadastradas</small><strong>${totalSeriesCount}</strong></div>
-    <div class="stat-card"><small>Episódios totais</small><strong>${totalEpisodesCount}</strong></div>
-    <div class="stat-card"><small>Visualizações locais</small><strong>${totalViews}</strong></div>`;
-
-  $("adminList").innerHTML = manualCatalog.length ? manualCatalog.map(m => {
-    const title = getDisplayTitle(m);
-    const epInfo = isSeriesCategory(m.category) ? ` · ${(m.episodes || []).length} ep.` : "";
-    return `<div class="adminitem">
-      <img src="${escapeHtml(m.coverUrl || m.backdropUrl || "")}" alt="${escapeHtml(title)}" onerror="this.style.opacity='.2'">
-      <div class="grow"><strong>${escapeHtml(title)}</strong><div class="muted">${escapeHtml(getEffectiveCategory(m))}${m.releaseYear ? ` · ${escapeHtml(m.releaseYear)}` : ""}${epInfo}</div></div>
-      <button type="button" class="secondary" data-edit="${escapeHtml(m.id)}">Editar</button>
-      <button type="button" class="danger" data-del="${escapeHtml(m.id)}">Excluir</button>
-    </div>`;
-  }).join("") : '<div class="muted">Nenhum título manual cadastrado ainda.</div>';
-
-  $("adminList").querySelectorAll("[data-edit]").forEach(b => { b.onclick = () => startEdit(b.dataset.edit); });
-  $("adminList").querySelectorAll("[data-del]").forEach(b => { b.onclick = () => removeMovie(b.dataset.del); });
-  renderVipManagementTable();
-  renderAccountsManagementTable();
-  renderBulkHistory();
-}
-
-function toggleCategoryFields(){
+function syncCategoryUi(){
   const isSeries = isSeriesCategory($("movieCategory").value);
-  $("seriesTmdbBox").classList.toggle("hidden", !isSeries);
-  $("movieTmdbBox").classList.toggle("hidden", isSeries);
   $("movieVideoField").classList.toggle("hidden", isSeries);
   $("movieTrailerField").classList.toggle("hidden", isSeries);
-  $("saveSeriesChangesBtn").classList.toggle("hidden", !isSeries);
-  if(isSeries) renderSeriesEpisodesEditor();
+  $("movieTmdbBox").classList.toggle("hidden", isSeries);
+  $("seriesTmdbBox").classList.toggle("hidden", !isSeries);
 }
 
-function renderSeriesEpisodesEditor(){
-  const sel = $("seriesSeasonSelect"), box = $("seriesEpisodesAdmin");
-  const seasons = [...new Set(seriesEpisodeStore.map(e => Number(e.seasonNumber) || 1))].sort((a, b) => a - b);
-  if(!seasons.length){
-    sel.disabled = true;
-    sel.innerHTML = '<option value="">Selecione a série primeiro</option>';
-    box.innerHTML = '<div class="muted">Depois de selecionar uma série, todos os episódios da temporada aparecerão aqui.</div>';
+function renderSeasonEpisodesAdmin(){
+  const box = $("seriesEpisodesAdmin");
+  const seasonNum = Number($("seriesSeasonSelect").value);
+  if(!selectedSeries || !seasonNum){
+    box.innerHTML = `<div class="muted">Selecione uma série e uma temporada para editar os episódios.</div>`;
     return;
   }
-  const prevSeason = Number(sel.value) || seasons[0];
-  sel.disabled = false;
-  sel.innerHTML = seasons.map(s => `<option value="${s}">Temporada ${s}</option>`).join("");
-  sel.value = seasons.includes(prevSeason) ? String(prevSeason) : String(seasons[0]);
-
-  const draw = () => {
-    const sNum = Number(sel.value) || 1;
-    const list = seriesEpisodeStore.filter(e => (Number(e.seasonNumber) || 1) === sNum);
-    box.innerHTML = list.map(ep => {
-      const idx = seriesEpisodeStore.indexOf(ep);
-      return `<div class="episode-admin-row">
-        <div><strong>E${escapeHtml(ep.episodeNumber)}</strong><small>T${escapeHtml(ep.seasonNumber)}</small></div>
-        <input type="text" data-ep-name="${idx}" value="${escapeHtml(ep.name || "")}" placeholder="Nome do episódio">
-        <input type="text" data-ep-url="${idx}" value="${escapeHtml(ep.videoUrl || "")}" placeholder="Link ou embed do episódio">
-      </div>`;
-    }).join("") || '<div class="muted">Nenhum episódio nesta temporada.</div>';
-
-    box.querySelectorAll("[data-ep-name]").forEach(inp => {
-      inp.oninput = () => { seriesEpisodeStore[Number(inp.dataset.epName)].name = inp.value; };
-    });
-    box.querySelectorAll("[data-ep-url]").forEach(inp => {
-      inp.oninput = () => { seriesEpisodeStore[Number(inp.dataset.epUrl)].videoUrl = inp.value.trim(); };
-    });
-  };
-  sel.onchange = draw;
-  draw();
+  const eps = seriesEpisodeStore
+    .filter(e => (Number(e.seasonNumber) || 1) === seasonNum)
+    .sort((a, b) => (Number(a.episodeNumber) || 1) - (Number(b.episodeNumber) || 1));
+  if(!eps.length){
+    box.innerHTML = `<div class="muted">Nenhum episódio encontrado para esta temporada.</div>`;
+    return;
+  }
+  box.innerHTML = eps.map(ep => {
+    const epNum = Number(ep.episodeNumber) || 1;
+    const computedUrl = ep.videoUrl || (selectedSeries.tmdbId ? buildSeriesEpisodeEmbedUrl(selectedSeries.tmdbId, seasonNum, epNum) : "");
+    return `<div class="episode-admin-row" data-s="${seasonNum}" data-e="${epNum}">
+      <div><strong>EP ${epNum}</strong><br><small>T${seasonNum}·E${epNum}</small></div>
+      <input type="text" class="ep-name-input" value="${escapeHtml(ep.name || `Episódio ${epNum}`)}" placeholder="Nome do episódio">
+      <input type="text" class="ep-url-input" value="${escapeHtml(computedUrl)}" placeholder="Link / Embed do episódio">
+    </div>`;
+  }).join("");
+  box.querySelectorAll(".episode-admin-row").forEach(row => {
+    const s = Number(row.dataset.s), e = Number(row.dataset.e);
+    const idx = seriesEpisodeStore.findIndex(x => (Number(x.seasonNumber) || 1) === s && (Number(x.episodeNumber) || 1) === e);
+    if(idx < 0) return;
+    row.querySelector(".ep-name-input").oninput = ev => { seriesEpisodeStore[idx].name = ev.target.value; };
+    row.querySelector(".ep-url-input").oninput = ev => { seriesEpisodeStore[idx].videoUrl = ev.target.value.trim(); };
+  });
 }
 
-function startEdit(id){
+async function populateSeriesFromTmdbDetails(details, preferredSeason = 1){
+  selectedSeries = {
+    id: editing?.id || null,
+    tmdbId: String(details.id),
+    title: translateTitleToPortugueseSync(details.name || ""),
+    coverUrl: tmdbImg(details.poster_path),
+    backdropUrl: tmdbImg(details.backdrop_path, "w1280"),
+    releaseYear: (details.first_air_date || "").slice(0, 4),
+    voteAverage: details.vote_average || "",
+    genres: (details.genres || []).map(g => g.name).join(" · ")
+  };
+  const ptTitle = translateTitleToPortugueseSync(details.name || "");
+  $("movieName").value = ptTitle;
+  $("movieDescription").value = getCuratedSynopsis(ptTitle, details.original_name, details.overview);
+  $("coverUrlInput").value = tmdbImg(details.poster_path);
+  $("backdropUrlInput").value = tmdbImg(details.backdrop_path, "w1280");
+  $("tmdbYear").value = (details.first_air_date || "").slice(0, 4);
+  $("tmdbRating").value = details.vote_average || "";
+  $("tmdbGenres").value = (details.genres || []).map(g => g.name).join(" · ");
+  $("seriesSelectedId").value = String(details.id);
+
+  const fetchedEps = await fetchAllEpisodesForTvId(details.id, details.seasons);
+  const existingEps = Array.isArray(editing?.episodes) ? editing.episodes : [];
+  const existingMap = new Map(existingEps.map(e => [`${Number(e.seasonNumber) || 1}_${Number(e.episodeNumber) || 1}`, e]));
+
+  seriesEpisodeStore = fetchedEps.map(ep => {
+    const k = `${ep.seasonNumber}_${ep.episodeNumber}`;
+    const prev = existingMap.get(k);
+    return {
+      ...ep,
+      name: prev?.name || ep.name,
+      videoUrl: prev?.videoUrl || ep.videoUrl || buildSeriesEpisodeEmbedUrl(details.id, ep.seasonNumber, ep.episodeNumber)
+    };
+  });
+
+  const seasons = [...new Set(seriesEpisodeStore.map(e => Number(e.seasonNumber) || 1))].sort((a, b) => a - b);
+  const sel = $("seriesSeasonSelect");
+  sel.disabled = false;
+  sel.innerHTML = seasons.map(s => `<option value="${s}">Temporada ${s}</option>`).join("");
+  sel.value = seasons.includes(Number(preferredSeason)) ? String(preferredSeason) : String(seasons[0] || 1);
+  renderSeasonEpisodesAdmin();
+}
+
+async function searchSeriesInTmdb(){
+  const q = $("seriesSearchInput").value.trim();
+  if(!q) return alert("Digite o nome da série ou o ID TMDB.");
+  const sel = $("seriesResults");
+  sel.innerHTML = `<option value="">Buscando séries...</option>`;
+  try{
+    if(/^\d+$/.test(q)){
+      const d = await tmdbRequest(`/tv/${q}`);
+      sel.innerHTML = `<option value="${d.id}">${escapeHtml(translateTitleToPortugueseSync(d.name))} (${(d.first_air_date || "").slice(0, 4) || "S/A"})</option>`;
+      sel.value = String(d.id);
+      await populateSeriesFromTmdbDetails(d, 1);
+      return;
+    }
+    const data = await tmdbRequest(`/search/tv?query=${encodeURIComponent(q)}&include_adult=false`);
+    const results = data.results || [];
+    if(!results.length){ sel.innerHTML = `<option value="">Nenhuma série encontrada</option>`; return; }
+    sel.innerHTML = `<option value="">Escolha uma série (${results.length} encontradas)</option>` + results.map(s => `<option value="${s.id}">${escapeHtml(translateTitleToPortugueseSync(s.name))} (${(s.first_air_date || "").slice(0, 4) || "S/A"})</option>`).join("");
+  }catch(e){ sel.innerHTML = `<option value="">Erro ao buscar séries</option>`; alert("Erro ao buscar série no TMDB: " + e.message); }
+}
+
+async function searchMovieInTmdb(){
+  const q = $("movieSearchInput").value.trim();
+  if(!q) return alert("Digite o nome do filme ou o ID TMDB.");
+  const sel = $("movieResults");
+  sel.innerHTML = `<option value="">Buscando filmes...</option>`;
+  try{
+    if(/^\d+$/.test(q)){
+      const d = await tmdbRequest(`/movie/${q}`);
+      sel.innerHTML = `<option value="${d.id}">${escapeHtml(translateTitleToPortugueseSync(d.title))} (${(d.release_date || "").slice(0, 4) || "S/A"})</option>`;
+      sel.value = String(d.id);
+      await applyMovieFromTmdb(d);
+      return;
+    }
+    const data = await tmdbRequest(`/search/movie?query=${encodeURIComponent(q)}&include_adult=false`);
+    const results = data.results || [];
+    if(!results.length){ sel.innerHTML = `<option value="">Nenhum filme encontrado</option>`; return; }
+    sel.innerHTML = `<option value="">Escolha um filme (${results.length} encontrados)</option>` + results.map(m => `<option value="${m.id}">${escapeHtml(translateTitleToPortugueseSync(m.title))} (${(m.release_date || "").slice(0, 4) || "S/A"})</option>`).join("");
+  }catch(e){ sel.innerHTML = `<option value="">Erro ao buscar filmes</option>`; alert("Erro ao buscar filme no TMDB: " + e.message); }
+}
+
+async function applyMovieFromTmdb(d){
+  const ptTitle = translateTitleToPortugueseSync(d.title || "");
+  const credits = await fetchTmdbCredits("movie", d.id);
+  $("movieName").value = ptTitle;
+  $("movieDescription").value = getCuratedSynopsis(ptTitle, d.original_title, d.overview);
+  $("coverUrlInput").value = tmdbImg(d.poster_path);
+  $("backdropUrlInput").value = tmdbImg(d.backdrop_path, "w1280");
+  $("tmdbId").value = String(d.id);
+  $("movieSelectedTitle").value = `${ptTitle} (${(d.release_date || "").slice(0, 4) || "S/A"})`;
+  $("tmdbYear").value = (d.release_date || "").slice(0, 4);
+  $("tmdbRating").value = d.vote_average || "";
+  $("tmdbGenres").value = (d.genres || []).map(g => g.name).join(" · ");
+  $("tmdbRuntime").value = d.runtime || "";
+  $("tmdbCast").value = credits.cast.join(", ");
+  $("tmdbDirectors").value = credits.directors.join(", ");
+  if(d.release_date && !$("releaseDateInput").value) $("releaseDateInput").value = d.release_date;
+  if(!$("videoUrlInput").value.trim()) $("videoUrlInput").value = buildMovieEmbedUrl(d.id);
+}
+
+function editItem(id){
   const m = movies.find(x => x.id === id);
   if(!m) return;
   editing = m;
+  setAdminSectionTab("catalog");
   $("formTitle").textContent = "Editar título";
   $("movieId").value = m.id;
   $("movieName").value = getDisplayTitle(m);
@@ -5726,442 +5788,236 @@ function startEdit(id){
   $("videoUrlInput").value = isSeriesCategory(m.category) ? "" : (m.videoUrl || "");
   $("trailerUrlInput").value = m.trailerUrl || "";
   $("tmdbId").value = m.tmdbId || "";
-  $("movieSelectedTitle").value = !isSeriesCategory(m.category) ? getDisplayTitle(m) : "";
-  $("seriesSelectedId").value = isSeriesCategory(m.category) ? (m.tmdbId || "") : "";
-  selectedSeries = isSeriesCategory(m.category) ? { id: m.tmdbId || m.id, name: getDisplayTitle(m) } : null;
-  seriesEpisodeStore = isSeriesCategory(m.category)
-    ? (Array.isArray(m.episodes) && m.episodes.length ? m.episodes.map(e => ({ ...e })) : buildDefaultEpisodesForSeries(m.tmdbId || m.id))
-    : [];
-  toggleCategoryFields();
-  $("movieForm").scrollIntoView({ behavior: "smooth" });
+  $("movieSelectedTitle").value = m.tmdbId ? `${getDisplayTitle(m)} (ID ${m.tmdbId})` : "";
+  $("tmdbYear").value = m.releaseYear || "";
+  $("tmdbRating").value = m.voteAverage || "";
+  $("tmdbGenres").value = m.genres || "";
+  $("tmdbRuntime").value = m.runtime || "";
+  $("tmdbCertification").value = m.certification || "";
+  $("tmdbCast").value = m.cast || "";
+  $("tmdbDirectors").value = m.directors || "";
+  syncCategoryUi();
+
+  if(isSeriesCategory(m.category)){
+    selectedSeries = { id: m.id, tmdbId: m.tmdbId || "", title: getDisplayTitle(m), coverUrl: m.coverUrl || "", backdropUrl: m.backdropUrl || "", releaseYear: m.releaseYear || "", voteAverage: m.voteAverage || "", genres: m.genres || "" };
+    seriesEpisodeStore = Array.isArray(m.episodes) ? m.episodes.map(e => ({ ...e })) : buildDefaultEpisodesForSeries(m.tmdbId || m.id);
+    $("seriesSelectedId").value = m.tmdbId || m.id;
+    const seasons = [...new Set(seriesEpisodeStore.map(e => Number(e.seasonNumber) || 1))].sort((a, b) => a - b);
+    const sel = $("seriesSeasonSelect");
+    sel.disabled = false;
+    sel.innerHTML = seasons.map(s => `<option value="${s}">Temporada ${s}</option>`).join("");
+    renderSeasonEpisodesAdmin();
+  }
+  show("admin");
+  window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
 function clearForm(){
-  editing = null;
+  editing = null; selectedSeries = null; seriesEpisodeStore = [];
   $("formTitle").textContent = "Adicionar título";
   $("movieForm").reset();
-  $("movieId").value = "";
-  selectedSeries = null;
-  seriesEpisodeStore = [];
-  $("movieSelectedTitle").value = "";
-  $("seriesSelectedId").value = "";
-  toggleCategoryFields();
+  ["movieId","tmdbYear","tmdbRating","tmdbGenres","tmdbRuntime","tmdbCertification","tmdbCast","tmdbDirectors","seriesSelectedId","movieSelectedTitle"].forEach(id => { $(id).value = ""; });
+  $("seriesSeasonSelect").disabled = true;
+  $("seriesSeasonSelect").innerHTML = `<option value="">Selecione a série primeiro</option>`;
+  $("seriesEpisodesAdmin").innerHTML = `<div class="muted">Depois de selecionar uma série, todos os episódios da temporada aparecerão aqui.</div>`;
+  syncCategoryUi();
 }
 
-async function searchMoviesInTmdb(){
-  const q = $("movieSearchInput").value.trim();
-  if(!q){ alert("Digite o nome do filme ou o ID do TMDB."); return; }
-  $("movieSearchBtn").disabled = true;
-  $("movieSearchBtn").textContent = "BUSCANDO...";
-  try{
-    let items = [];
-    if(/^\d+$/.test(q)){
-      const d = await tmdbRequest(`/movie/${q}`);
-      items = [d];
+function renderAdmin(){
+  const canEdit = canWriteAdminCatalog();
+  if($("adminSessionBadge")){
+    if(localMode){
+      $("adminSessionBadge").textContent = "Modo Local";
+    }else if(isAdminAuthorized()){
+      $("adminSessionBadge").textContent = `Admin: ${user.email}`;
+    }else if(user){
+      $("adminSessionBadge").textContent = `Logado (${user.email}) — Sem permissão Admin`;
     }else{
-      const data = await tmdbRequest(`/search/movie?include_adult=false&query=${encodeURIComponent(q)}&page=1`);
-      items = data.results || [];
-    }
-    const sel = $("movieResults");
-    sel.innerHTML = '<option value="">Escolha um filme...</option>' + items.map((d, i) => `<option value="${i}">${escapeHtml(translateTitleToPortugueseSync(d.title || "Filme"))} (${escapeHtml((d.release_date || "").slice(0, 4) || "s/a")}) · ID ${escapeHtml(d.id)}</option>`).join("");
-    sel.onchange = async () => {
-      const idx = Number(sel.value);
-      const chosen = items[idx];
-      if(!chosen) return;
-      let det = chosen;
-      try{ det = await tmdbRequest(`/movie/${chosen.id}`); }catch{}
-      const ptTitle = translateTitleToPortugueseSync(det.title || "Filme");
-      const rDate = det.release_date || "";
-      $("tmdbId").value = String(det.id);
-      $("movieSelectedTitle").value = ptTitle;
-      if(!$("movieName").value.trim()) $("movieName").value = ptTitle;
-      if(!$("movieDescription").value.trim()) $("movieDescription").value = getCuratedSynopsis(ptTitle, det.original_title, det.overview);
-      if(!$("coverUrlInput").value.trim() && det.poster_path) $("coverUrlInput").value = tmdbImg(det.poster_path);
-      if(!$("backdropUrlInput").value.trim() && det.backdrop_path) $("backdropUrlInput").value = tmdbImg(det.backdrop_path, "w1280");
-      if(!$("releaseDateInput").value.trim() && rDate) $("releaseDateInput").value = rDate;
-      if(!$("videoUrlInput").value.trim()) $("videoUrlInput").value = buildMovieEmbedUrl(det.id);
-      if(rDate && rDate >= VIP_LAUNCH_BASELINE_DATE && isInVipEarlyWindow({ releaseDate: rDate, vipLaunchedAt: rDate, category: "VIP", isVipRelease: true })){
-        $("movieCategory").value = "VIP";
-      }
-      $("tmdbYear").value = rDate.slice(0, 4);
-      $("tmdbRating").value = det.vote_average || "";
-      $("tmdbGenres").value = (det.genres || []).map(g => g.name).join(" · ");
-      $("tmdbRuntime").value = det.runtime || "";
-    };
-    if(items.length === 1){ sel.value = "0"; sel.dispatchEvent(new Event("change")); }
-  }catch(e){ alert("Erro ao buscar filme no TMDB: " + (e.message || e)); }
-  finally{ $("movieSearchBtn").disabled = false; $("movieSearchBtn").textContent = "BUSCAR FILME"; }
-}
-
-async function searchSeriesInTmdb(){
-  const q = $("seriesSearchInput").value.trim();
-  if(!q){ alert("Digite o nome da série ou o ID do TMDB."); return; }
-  $("seriesSearchBtn").disabled = true;
-  $("seriesSearchBtn").textContent = "BUSCANDO...";
-  try{
-    let items = [];
-    if(/^\d+$/.test(q)){
-      const d = await tmdbRequest(`/tv/${q}`);
-      items = [d];
-    }else{
-      const data = await tmdbRequest(`/search/tv?include_adult=false&query=${encodeURIComponent(q)}&page=1`);
-      items = data.results || [];
-    }
-    const sel = $("seriesResults");
-    sel.innerHTML = '<option value="">Escolha uma série...</option>' + items.map((d, i) => `<option value="${i}">${escapeHtml(translateTitleToPortugueseSync(d.name || "Série"))} (${escapeHtml((d.first_air_date || "").slice(0, 4) || "s/a")}) · ID ${escapeHtml(d.id)}</option>`).join("");
-    sel.onchange = async () => {
-      const idx = Number(sel.value);
-      const chosen = items[idx];
-      if(!chosen) return;
-      let det = chosen;
-      try{ det = await tmdbRequest(`/tv/${chosen.id}`); }catch{}
-      const ptName = translateTitleToPortugueseSync(det.name || "Série");
-      selectedSeries = { id: String(det.id), name: ptName };
-      $("seriesSelectedId").value = String(det.id);
-      if(!$("movieName").value.trim()) $("movieName").value = ptName;
-      if(!$("movieDescription").value.trim()) $("movieDescription").value = getCuratedSynopsis(ptName, det.original_name, det.overview);
-      if(!$("coverUrlInput").value.trim() && det.poster_path) $("coverUrlInput").value = tmdbImg(det.poster_path);
-      if(!$("backdropUrlInput").value.trim() && det.backdrop_path) $("backdropUrlInput").value = tmdbImg(det.backdrop_path, "w1280");
-      if(!$("releaseDateInput").value.trim() && det.first_air_date) $("releaseDateInput").value = det.first_air_date;
-      $("tmdbYear").value = (det.first_air_date || "").slice(0, 4);
-      $("tmdbRating").value = det.vote_average || "";
-      $("tmdbGenres").value = (det.genres || []).map(g => g.name).join(" · ");
-      seriesEpisodeStore = await fetchAllEpisodesForTvId(det.id, det.seasons);
-      renderSeriesEpisodesEditor();
-    };
-    if(items.length === 1){ sel.value = "0"; sel.dispatchEvent(new Event("change")); }
-  }catch(e){ alert("Erro ao buscar série no TMDB: " + (e.message || e)); }
-  finally{ $("seriesSearchBtn").disabled = false; $("seriesSearchBtn").textContent = "BUSCAR SÉRIE"; }
-}
-
-async function fetchTmdbByIdInput(){
-  const rawId = ($("tmdbId").value || $("seriesSelectedId").value || "").trim();
-  if(!/^\d+$/.test(rawId)){ alert("Informe um ID numérico válido do TMDB."); return; }
-  const isSeries = isSeriesCategory($("movieCategory").value);
-  const kind = isSeries ? "tv" : "movie";
-  const d = await tmdbRequest(`/${kind}/${rawId}`);
-  const title = translateTitleToPortugueseSync(d.title || d.name || "");
-  if(title) $("movieName").value = title;
-  $("movieDescription").value = getCuratedSynopsis(title, d.original_title || d.original_name, d.overview);
-  if(d.poster_path) $("coverUrlInput").value = tmdbImg(d.poster_path);
-  if(d.backdrop_path) $("backdropUrlInput").value = tmdbImg(d.backdrop_path, "w1280");
-  const rDate = d.release_date || d.first_air_date || "";
-  if(rDate) $("releaseDateInput").value = rDate;
-  $("tmdbYear").value = rDate.slice(0, 4);
-  $("tmdbRating").value = d.vote_average || "";
-  $("tmdbGenres").value = (d.genres || []).map(g => g.name).join(" · ");
-  if(isSeries){
-    selectedSeries = { id: String(d.id), name: title };
-    $("seriesSelectedId").value = String(d.id);
-    seriesEpisodeStore = await fetchAllEpisodesForTvId(d.id, d.seasons);
-    renderSeriesEpisodesEditor();
-  }else{
-    $("tmdbId").value = String(d.id);
-    if(!$("videoUrlInput").value.trim()) $("videoUrlInput").value = buildMovieEmbedUrl(d.id);
-  }
-}
-
-function buildRecordFromForm(){
-  const rawCategory = $("movieCategory").value;
-  const isSeries = isSeriesCategory(rawCategory);
-  const releaseDate = $("releaseDateInput").value.trim();
-  const title = translateTitleToPortugueseSync($("movieName").value.trim());
-  const tmdbIdVal = isSeries
-    ? ($("seriesSelectedId").value.trim() || selectedSeries?.id || "")
-    : ($("tmdbId").value.trim() || extractTmdbIdFromEmbedUrl($("videoUrlInput").value.trim()) || "");
-
-  let finalCategory = rawCategory;
-  let vipLaunchedAt = editing?.vipLaunchedAt || "";
-  if(!isSeries && rawCategory !== "Kids" && rawCategory !== "Séries Kids"){
-    const vipCandidate = {
-      releaseDate: releaseDate || editing?.releaseDate || "",
-      vipLaunchedAt: vipLaunchedAt || releaseDate || getTodayStr(),
-      category: rawCategory,
-      isVipRelease: rawCategory === "VIP"
-    };
-    if(rawCategory === "VIP" || (releaseDate && releaseDate >= VIP_LAUNCH_BASELINE_DATE && isInVipEarlyWindow(vipCandidate))){
-      finalCategory = "VIP";
-      vipLaunchedAt = vipLaunchedAt || releaseDate || getTodayStr();
+      $("adminSessionBadge").textContent = "Não autenticado";
     }
   }
-
-  let episodes = undefined;
-  if(isSeries){
-    const baseEps = seriesEpisodeStore.length ? seriesEpisodeStore : buildDefaultEpisodesForSeries(tmdbIdVal || editing?.id || "series");
-    episodes = baseEps.map(ep => {
-      const sn = Number(ep.seasonNumber) || 1;
-      const en = Number(ep.episodeNumber) || 1;
-      const customUrl = String(ep.videoUrl || "").trim();
-      const finalEpUrl = customUrl || (tmdbIdVal ? buildSeriesEpisodeEmbedUrl(tmdbIdVal, sn, en) : "");
-      return { ...ep, seasonNumber: sn, episodeNumber: en, name: ep.name || `Episódio ${en}`, videoUrl: finalEpUrl };
-    });
-  }
-
-  const rawVideoInput = $("videoUrlInput").value.trim();
-  const finalVideoUrl = isSeries
-    ? ""
-    : (rawVideoInput ? migrateUrlToNewMyEmbed(rawVideoInput, { tmdbId: tmdbIdVal, category: finalCategory }, null) : (tmdbIdVal ? buildMovieEmbedUrl(tmdbIdVal) : ""));
-
-  return {
-    tmdbId: tmdbIdVal,
-    tmdbType: isSeries ? "tv" : "movie",
-    title,
-    description: getCuratedSynopsis(title, editing?.originalTitle || "", $("movieDescription").value.trim()),
-    category: finalCategory,
-    isNew: finalCategory === "Lançamentos" || finalCategory === "VIP" || Boolean(editing?.isNew),
-    isVipRelease: finalCategory === "VIP",
-    vipLaunchedAt,
-    coverUrl: $("coverUrlInput").value.trim(),
-    backdropUrl: $("backdropUrlInput").value.trim(),
-    releaseYear: $("tmdbYear").value.trim() || releaseDate.slice(0, 4) || "",
-    releaseDate,
-    voteAverage: $("tmdbRating").value.trim() || editing?.voteAverage || "",
-    genres: $("tmdbGenres").value.trim() || editing?.genres || "",
-    runtime: $("tmdbRuntime").value.trim() || editing?.runtime || "",
-    videoUrl: finalVideoUrl,
-    trailerUrl: $("trailerUrlInput").value.trim(),
-    episodes,
-    updatedAt: new Date().toISOString()
-  };
-}
-
-async function saveMovieForm(e){
-  e.preventDefault();
-  if(!canWriteAdminCatalog()){ alert("Acesso negado."); return; }
-  const record = buildRecordFromForm();
-  if(!record.title || !record.description) return;
-  if(isBlockedRepeatedTitle(record)){
-    alert("Título repetido bloqueado.");
+  $("loginBox").classList.toggle("hidden", localMode || !!user);
+  $("adminPanel").classList.toggle("hidden", !localMode && !user);
+  if(!localMode && !user) return;
+  if(!localMode && user && !isAdminAuthorized()){
+    $("adminPanel").innerHTML = `<div class="notice">A conta <strong>${escapeHtml(user.email)}</strong> não possui permissão de administrador. Entre com a conta autorizada (<strong>${escapeHtml(ADMIN_EMAIL)}</strong>).</div>`;
     return;
   }
 
-  const previousRecord = editing ? { ...editing } : null;
-  let savedRecord = null;
+  syncDiscordSettingsUi();
+  const manualList = movies.filter(m => !String(m.id).startsWith("tmdb_"));
+  const viewsMap = getViewsMap();
+  const totalViews = Object.values(viewsMap).reduce((a, b) => a + Number(b || 0), 0);
+  const sCount = manualList.filter(m => isSeriesCategory(m.category)).length;
+  const mCount = manualList.length - sCount;
+  const vipCount = getVipMoviesList().length;
 
-  if(localMode){
-    if(editing){
-      savedRecord = { ...editing, ...record };
-      movies = movies.map(x => x.id === editing.id ? savedRecord : x);
-    }else{
-      savedRecord = { id: "m_" + Date.now(), ...record, createdAt: new Date().toISOString() };
-      movies.unshift(savedRecord);
-    }
-    saveLocal();
-    clearForm();
-    renderAdmin();
-    renderCatalog();
-  }else if(db){
-    if(editing){
-      await updateDoc(doc(db, "movies", editing.id), record);
-      savedRecord = { ...editing, ...record };
-      movies = movies.map(x => x.id === editing.id ? savedRecord : x);
-    }else{
-      const docRef = await addDoc(collection(db, "movies"), { ...record, createdAt: serverTimestamp() });
-      savedRecord = { id: docRef.id, ...record, createdAt: new Date().toISOString() };
-      movies.unshift(savedRecord);
-    }
-    saveLocal();
-    clearForm();
-    renderAdmin();
-    renderCatalog();
-  }
-  if(savedRecord) await notifyDiscordForPublishedRecord(savedRecord, previousRecord);
-}
+  $("adminStats").innerHTML = `<div class="stat-card"><small>Títulos publicados</small><strong>${manualList.length}</strong></div>
+    <div class="stat-card"><small>Filmes</small><strong>${mCount}</strong></div>
+    <div class="stat-card"><small>Séries</small><strong>${sCount}</strong></div>
+    <div class="stat-card"><small>Filmes VIP (5d)</small><strong>${vipCount}</strong></div>
+    <div class="stat-card"><small>Visualizações</small><strong>${totalViews}</strong></div>`;
 
-async function saveSeriesChangesOnly(){
-  if(!canWriteAdminCatalog()){ alert("Acesso negado."); return; }
-  if(!isSeriesCategory($("movieCategory").value)){ alert("Selecione uma categoria de série."); return; }
-  const record = buildRecordFromForm();
-  if(!record.title){ alert("Informe o nome da série."); return; }
+  const listEl = $("adminList");
+  listEl.innerHTML = manualList.map(m => {
+    const vCount = Number(viewsMap[m.id]) || 0;
+    const effCat = getEffectiveCategory(m);
+    const epTotal = Array.isArray(m.episodes) ? m.episodes.length : 0;
+    return `<div class="adminitem">
+      ${m.coverUrl ? `<img src="${escapeHtml(m.coverUrl)}" alt="">` : ""}
+      <div class="grow">
+        <strong>${escapeHtml(getDisplayTitle(m))}</strong><br>
+        <small class="muted">${escapeHtml(effCat)}${m.releaseYear ? ` · ${escapeHtml(m.releaseYear)}` : ""}${epTotal ? ` · ${epTotal} ep.` : ""} · ${vCount} views</small>
+      </div>
+      <button type="button" class="secondary" data-edit="${escapeHtml(m.id)}" ${canEdit ? "" : "disabled"}>Editar</button>
+      <button type="button" class="danger" data-del="${escapeHtml(m.id)}" ${canEdit ? "" : "disabled"}>Excluir</button>
+    </div>`;
+  }).join("") || `<div class="muted">Nenhum título publicado manualmente ainda.</div>`;
 
-  const targetId = editing?.id || movies.find(m => isSeriesCategory(m.category) && ((record.tmdbId && String(m.tmdbId) === String(record.tmdbId)) || normalizeTitle(m.title) === normalizeTitle(record.title)))?.id;
-  const previousRecord = targetId ? { ...(movies.find(m => m.id === targetId) || {}) } : null;
-  let savedRecord = null;
-
-  if(localMode){
-    if(targetId){
-      savedRecord = { ...(previousRecord || {}), ...record, id: targetId };
-      movies = movies.map(x => x.id === targetId ? savedRecord : x);
-    }else{
-      savedRecord = { id: "m_" + Date.now(), ...record, createdAt: new Date().toISOString() };
-      movies.unshift(savedRecord);
-    }
-    saveLocal();
-    editing = savedRecord;
-    $("movieId").value = savedRecord.id;
-    renderAdmin();
-    renderCatalog();
-  }else if(db){
-    if(targetId){
-      await updateDoc(doc(db, "movies", targetId), { title: record.title, description: record.description, category: record.category, coverUrl: record.coverUrl, backdropUrl: record.backdropUrl, episodes: record.episodes || [], updatedAt: record.updatedAt });
-      savedRecord = { ...(previousRecord || {}), ...record, id: targetId };
-      movies = movies.map(x => x.id === targetId ? savedRecord : x);
-    }else{
-      const docRef = await addDoc(collection(db, "movies"), { ...record, createdAt: serverTimestamp() });
-      savedRecord = { id: docRef.id, ...record, createdAt: new Date().toISOString() };
-      movies.unshift(savedRecord);
-    }
-    saveLocal();
-    editing = savedRecord;
-    $("movieId").value = savedRecord.id;
-    renderAdmin();
-    renderCatalog();
-  }
-  alert("Alterações da série salvas com sucesso!");
-  if(savedRecord) await notifyDiscordForPublishedRecord(savedRecord, previousRecord);
-}
-
-async function removeMovie(id){
-  if(!canWriteAdminCatalog()) return;
-  if(!confirm("Excluir este título?")) return;
-  if(localMode){ movies = movies.filter(x => x.id !== id); saveLocal(); renderAdmin(); renderCatalog(); }
-  else if(db){ await deleteDoc(doc(db, "movies", id)); movies = movies.filter(x => x.id !== id); saveLocal(); renderAdmin(); renderCatalog(); }
-}
-
-function subscribeMovies(){
-  const localItems = readLocal().map(normalizeItemSchedule).filter(x => !isBlockedRepeatedTitle(x));
-  if(localMode){
-    movies = uniqueItems(localItems);
-    saveLocal();
-    renderCatalog();
-    if(activePage === "admin") renderAdmin();
-    return;
-  }
-  movies = uniqueItems(localItems);
-  renderCatalog();
-  if(activePage === "admin") renderAdmin();
-
-  onSnapshot(collection(db, "movies"), snap => {
-    const cloudList = [];
-    snap.forEach(d => {
-      const item = normalizeItemSchedule({ id: d.id, ...d.data() });
-      if(!isBlockedRepeatedTitle(item)) cloudList.push(item);
-    });
-    const cloudIds = new Set(cloudList.map(x => x.id));
-    const localOnly = readLocal().map(normalizeItemSchedule).filter(x => x && x.id && !cloudIds.has(x.id) && !isBlockedRepeatedTitle(x));
-    movies = uniqueItems([...cloudList, ...localOnly]);
-    saveLocal();
-    renderCatalog();
-    if(activePage === "admin") renderAdmin();
-  }, err => {
-    $("loginMsg").textContent = "Erro ao carregar catálogo: " + err.message;
+  listEl.querySelectorAll("[data-edit]").forEach(b => { b.onclick = () => editItem(b.dataset.edit); });
+  listEl.querySelectorAll("[data-del]").forEach(b => {
+    b.onclick = async () => {
+      if(!canEdit) return alert("Apenas o administrador autenticado pode excluir títulos.");
+      if(!confirm("Excluir este título?")) return;
+      const id = b.dataset.del;
+      if(localMode){ movies = movies.filter(x => x.id !== id); saveLocal(); }
+      else{ await deleteDoc(doc(db, "movies", id)); movies = movies.filter(x => x.id !== id); saveLocal(); }
+      renderAdmin(); renderCatalog();
+    };
   });
+
+  renderVipManagementTable();
+  renderAccountsManagementTable();
+  renderBulkHistoryList();
 }
 
-$("logoBtn").onclick = () => { setTvPanelOpen(false); show("home"); renderCatalog(); };
-$("logoBtn").onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); setTvPanelOpen(false); show("home"); renderCatalog(); } };
-$("adminBtn").onclick = () => { setTvPanelOpen(false); show("admin"); renderAdmin(); };
-$("logoutBtn").onclick = () => { if(!localMode && auth) signOut(auth); };
-$("loginBtn").onclick = async () => {
-  if(localMode) return;
-  try{
-    const cred = await signInWithEmailAndPassword(auth, $("loginEmail").value.trim(), $("loginPass").value);
-    if(String(cred.user?.email || "").toLowerCase() !== String(ADMIN_EMAIL).toLowerCase()){
-      await signOut(auth);
-      $("loginMsg").textContent = "Esta conta não está autorizada como administrador.";
-      return;
-    }
-    $("loginMsg").textContent = "Autenticado como administrador.";
-  }catch(e){ $("loginMsg").textContent = "Falha no login: " + e.message; }
-};
+$("logoBtn").onclick = () => { $("search").value = ""; tvQuery = ""; setTvPanelOpen(false); show("home"); activePage = "home"; renderCatalog(); };
+$("logoBtn").onkeydown = e => { if(e.key === "Enter" || e.key === " "){ e.preventDefault(); $("logoBtn").click(); } };
 
-$("tvBarToggleBtn").onclick = () => setTvPanelOpen(!tvPanelOpen);
-$("search").oninput = () => {
-  renderSearchSuggestions();
-  if(tvPanelOpen){
-    tvQuery = $("search").value.toUpperCase();
-    updateTvActiveKeys();
-    clearTimeout(tvSearchTimer);
-    tvSearchTimer = setTimeout(() => runTvSearch(tvQuery), 90);
-  }
-  renderCatalog();
-};
-$("search").onkeydown = e => {
-  if(e.key === "Enter"){
-    $("searchSuggestions").classList.add("hidden");
-    if(tvPanelOpen){
-      e.preventDefault();
-      moveTvFocusByArrow("ArrowDown");
-    }else if(activePage === "home" && $("search").value.trim()) show("buscar");
-    renderCatalog();
-  }else if(tvPanelOpen && e.key === "ArrowDown"){
-    e.preventDefault();
-    moveTvFocusByArrow("ArrowDown");
-  }
-};
-document.addEventListener("click", e => {
-  if(!e.target.closest(".search-wrap")) $("searchSuggestions")?.classList.add("hidden");
+$("nav").querySelectorAll("button").forEach(b => b.onclick = () => {
+  const p = b.dataset.page;
+  setTvPanelOpen(false);
+  if(p === "buscar"){ show("home"); activePage = "buscar"; renderCatalog(); $("search").focus(); return; }
+  show(p);
+  if(["home", "Séries", "Filmes", "VIP", "Lançamentos", "Por-Vir", "list"].includes(p)){ activePage = p; renderCatalog(); }
 });
 
-$("filterGenre").onchange = () => renderCatalog();
-$("filterYear").onchange = () => renderCatalog();
-$("filterSort").onchange = () => renderCatalog();
-$("clearFiltersBtn").onclick = () => {
-  $("filterGenre").value = "";
-  $("filterYear").value = "";
-  $("filterSort").value = "relevance";
-  $("search").value = "";
-  tvQuery = "";
-  if(tvPanelOpen) runTvSearch("");
+$("search").oninput = () => {
+  if(tvPanelOpen) tvQuery = $("search").value.toUpperCase();
+  renderSearchSuggestions();
   renderCatalog();
+  if(tvPanelOpen){ updateTvActiveKeys(); clearTimeout(tvSearchTimer); tvSearchTimer = setTimeout(() => runTvSearch(tvQuery), 90); }
 };
+$("tvBarToggleBtn").onclick = () => setTvPanelOpen(!tvPanelOpen);
+document.addEventListener("click", e => { if(!e.target.closest(".search-wrap")) $("searchSuggestions").classList.add("hidden"); });
 
-document.querySelectorAll("#nav button").forEach(b => b.onclick = () => {
-  const page = b.dataset.page;
-  if(page !== "buscar" && tvPanelOpen) setTvPanelOpen(false);
-  if(page === "VIP" && activeProfile?.isKids){
-    alert("A área VIP não é exibida no perfil Kids.");
+$("filterGenre").onchange = renderCatalog;
+$("filterYear").onchange = renderCatalog;
+$("filterSort").onchange = renderCatalog;
+$("clearFiltersBtn").onclick = () => { $("filterGenre").value = ""; $("filterYear").value = ""; $("filterSort").value = "relevance"; $("search").value = ""; tvQuery = ""; renderCatalog(); };
+
+$("accountMenuBtn").onclick = () => openAuthModal(currentAccount ? "login" : "register");
+$("closeAuthModalBtn").onclick = closeAuthModal;
+$("tabRegisterBtn").onclick = () => switchAuthTab("register");
+$("tabLoginBtn").onclick = () => switchAuthTab("login");
+$("tabRecoverBtn").onclick = () => switchAuthTab("recover");
+$("registerAccountForm").onsubmit = handleRegisterAccount;
+$("loginAccountForm").onsubmit = handleLoginAccount;
+$("recoverAccountForm").onsubmit = handleRecoverAccount;
+
+$("switchProfileBtn").onclick = () => { manageProfilesMode = false; renderProfileGate(true, false); };
+$("openCreateProfileBtn").onclick = () => openProfileEditor(null);
+$("toggleManageProfilesBtn").onclick = () => { manageProfilesMode = !manageProfilesMode; renderProfileGate(true, false); };
+$("gateAccountBtn").onclick = () => openAuthModal("login");
+$("gateLogoutAccountBtn").onclick = logoutAccount;
+$("closeProfileGateBtn").onclick = () => { if(!activeProfile) activeProfile = profiles[0] || DEFAULT_PROFILES[0]; renderProfileGate(false); renderCatalog(); };
+$("cancelProfileBtn").onclick = () => { $("profileEditorBox").classList.add("hidden"); if(currentAccount && !profiles.length) renderProfileGate(true, false); };
+$("profileKidsCheckbox").onchange = () => { $("profileTypeSelect").value = $("profileKidsCheckbox").checked ? "Kids" : "Normal"; };
+$("profileTypeSelect").onchange = () => { $("profileKidsCheckbox").checked = $("profileTypeSelect").value === "Kids"; };
+$("saveProfileBtn").onclick = () => {
+  const name = $("profileNameInput").value.trim();
+  if(!name) return alert("Digite um nome para o perfil.");
+  const editId = $("editProfileId").value;
+  const isKids = $("profileKidsCheckbox").checked || $("profileTypeSelect").value === "Kids";
+
+  if(!editId && currentAccount && profiles.length >= MAX_PROFILES_PER_ACCOUNT){
+    alert(`Limite máximo de ${MAX_PROFILES_PER_ACCOUNT} perfis por conta atingido.`);
     return;
   }
-  if(page === "buscar") setTvPanelOpen(true);
-  if(["Séries", "Filmes", "VIP", "Lançamentos", "Por-Vir", "list", "buscar"].includes(page)){ show("home"); activePage = page; updateFilterBarVisibility(); renderCatalog(); }
-  else show(page);
-});
 
-$("movieCategory").onchange = toggleCategoryFields;
-$("movieSearchBtn").onclick = searchMoviesInTmdb;
-$("seriesSearchBtn").onclick = searchSeriesInTmdb;
-$("tmdbBtn").onclick = fetchTmdbByIdInput;
-$("clearBtn").onclick = clearForm;
-$("movieForm").onsubmit = saveMovieForm;
-$("saveSeriesChangesBtn").onclick = saveSeriesChangesOnly;
+  if(editId){
+    profiles = profiles.map(p => p.id === editId ? { ...p, name, avatar: selectedAvatar.emoji, bg: selectedAvatar.bg, isKids } : p);
+    saveProfiles();
+    if(activeProfile?.id === editId) selectProfile(editId);
+    else renderProfileGate(true, false);
+  }else{
+    const newP = { id: "p_" + Date.now(), name, avatar: selectedAvatar.emoji, bg: selectedAvatar.bg, isKids };
+    profiles.push(newP);
+    saveProfiles();
+    selectProfile(newP.id);
+  }
+};
 
-$("adminTabCatalogBtn").onclick = () => switchAdminTab("catalog");
-$("adminTabBulkBtn").onclick = () => switchAdminTab("bulk");
-$("adminTabVipBtn").onclick = () => switchAdminTab("vip");
-$("adminTabAccountsBtn").onclick = () => switchAdminTab("accounts");
+$("adminBtn").onclick = () => { show("admin"); renderAdmin(); };
+$("loginBtn").onclick = async () => {
+  try{
+    await signInWithEmailAndPassword(auth, $("loginEmail").value.trim(), $("loginPass").value);
+    $("loginMsg").textContent = "Autenticado como administrador.";
+  }catch(e){ $("loginMsg").textContent = "Erro ao entrar: " + e.message; }
+};
+$("logoutBtn").onclick = async () => {
+  if(!localMode && auth){
+    try{ await signOut(auth); }catch(e){}
+  }
+  show("home");
+  activePage = "home";
+  renderCatalog();
+};
+
+$("adminTabCatalogBtn").onclick = () => setAdminSectionTab("catalog");
+$("adminTabBulkBtn").onclick = () => setAdminSectionTab("bulk");
+$("adminTabVipBtn").onclick = () => setAdminSectionTab("vip");
+$("adminTabAccountsBtn").onclick = () => setAdminSectionTab("accounts");
 
 $("bulkSearchSendBtn").onclick = handleBulkSearchSend;
-$("bulkPublishAllBtn").onclick = () => publishBulkItemsList(bulkItems.filter(x => x.status === "ready"));
-$("bulkPublishSelectedBtn").onclick = () => publishBulkItemsList(bulkItems.filter(x => x.status === "ready" && x.selected));
+$("bulkPublishAllBtn").onclick = () => publishBulkItems(false);
+$("bulkPublishSelectedBtn").onclick = () => publishBulkItems(true);
+$("bulkCancelBtn").onclick = () => { bulkCancelled = true; };
 $("bulkSelectAllBtn").onclick = () => {
-  bulkItems.forEach(x => { if(x.status === "ready") x.selected = true; });
-  renderBulkPreview();
+  bulkItemsState.forEach(x => { if(x.record && x.status === "ready") x.selected = true; });
+  renderBulkPreviewCards();
 };
 $("bulkDeselectAllBtn").onclick = () => {
-  bulkItems.forEach(x => { x.selected = false; });
-  renderBulkPreview();
-};
-$("bulkCancelBtn").onclick = () => {
-  bulkSearchAbort = true;
-  bulkPublishAbort = true;
+  bulkItemsState.forEach(x => { x.selected = false; });
+  renderBulkPreviewCards();
 };
 $("bulkClearHistoryBtn").onclick = () => {
   localStorage.removeItem(bulkHistoryKey);
-  renderBulkHistory();
+  renderBulkHistoryList();
 };
 
-$("grantVipBtn").onclick = () => grantOrRenewVipToAccount($("vipSearchAccountInput").value, $("vipDaysInput").value, $("vipExpiresAtInput").value);
-$("revokeVipBtn").onclick = () => revokeVipFromAccount($("vipSearchAccountInput").value);
-$("searchVipAccountBtn").onclick = () => renderVipManagementTable();
-$("vipSearchAccountInput").oninput = () => renderVipManagementTable();
-$("vipFilterStatusSelect").onchange = () => renderVipManagementTable();
-$("accountsSearchInput").oninput = () => renderAccountsManagementTable();
+$("grantVipBtn").onclick = async () => {
+  const res = await grantOrRenewVipForAccount($("vipSearchAccountInput").value, $("vipDaysInput").value, $("vipExpiresAtInput").value);
+  setVipAdminMessage(res.message, !res.ok);
+  renderVipManagementTable();
+  renderAccountsManagementTable();
+};
+$("searchVipAccountBtn").onclick = () => {
+  renderVipManagementTable();
+};
+$("revokeVipBtn").onclick = async () => {
+  const res = await revokeVipForAccount($("vipSearchAccountInput").value);
+  setVipAdminMessage(res.message, !res.ok);
+  renderVipManagementTable();
+  renderAccountsManagementTable();
+};
+$("vipFilterStatusSelect").onchange = renderVipManagementTable;
+$("vipSearchAccountInput").oninput = renderVipManagementTable;
+$("accountsSearchInput").oninput = renderAccountsManagementTable;
 
 $("saveDiscordSettingsBtn").onclick = () => {
-  const prevCfg = readDiscordConfig();
   const cfg = {
-    webhookUrl: $("discordWebhookInput").value.trim(),
+    webhookUrl: ($("discordWebhookInput").value || "").trim(),
     autoSync: $("autoEpisodeSyncSelect").value === "on",
     intervalMs: Number($("episodeSyncIntervalSelect").value) || 900000,
     autoSyncMovies: $("autoSyncMoviesSelect").value === "on",
@@ -6172,104 +6028,271 @@ $("saveDiscordSettingsBtn").onclick = () => {
   saveDiscordConfig(cfg);
   scheduleEpisodeSyncLoop();
   syncDiscordSettingsUi();
-  if(cfg.autoSync && (!prevCfg.autoSync || prevCfg.autoSyncMovies !== cfg.autoSyncMovies || prevCfg.autoSyncSeries !== cfg.autoSyncSeries)){
+  if(cfg.autoSync){
     runAutoCatalogCycle(false);
   }else{
+    tmdbCatalogMovies = [];
+    tmdbCatalogSeries = [];
+    tmdbAutoUpcoming = [];
+    normalMoviesLoaded = false;
+    normalSeriesLoaded = false;
+    upcomingCatalogLoaded = false;
     renderCatalog();
   }
+  setDiscordStatus("Configurações salvas com sucesso!");
 };
 $("testDiscordWebhookBtn").onclick = testDiscordWebhookConnection;
 $("syncEpisodesNowBtn").onclick = () => runAutoCatalogCycle(true);
 
-$("switchProfileBtn").onclick = () => { loadProfiles(); renderProfileGate(true, false); };
-$("closeProfileGateBtn").onclick = () => { if(!activeProfile) activeProfile = profiles[0] || DEFAULT_PROFILES[0]; renderProfileGate(false); show("home"); renderCatalog(); };
-$("openCreateProfileBtn").onclick = () => openProfileEditor(null);
-$("toggleManageProfilesBtn").onclick = () => { manageProfilesMode = !manageProfilesMode; renderProfileGate(true, false); };
-$("cancelProfileBtn").onclick = () => $("profileEditorBox").classList.add("hidden");
-$("profileTypeSelect").onchange = () => { $("profileKidsCheckbox").checked = $("profileTypeSelect").value === "Kids"; };
-$("profileKidsCheckbox").onchange = () => { $("profileTypeSelect").value = $("profileKidsCheckbox").checked ? "Kids" : "Normal"; };
-$("saveProfileBtn").onclick = () => {
-  if(currentAccount && !$("editProfileId").value && profiles.length >= MAX_PROFILES_PER_ACCOUNT){
-    alert(`Limite máximo de ${MAX_PROFILES_PER_ACCOUNT} perfis por conta atingido.`);
-    return;
+$("movieCategory").onchange = syncCategoryUi;
+$("seriesSearchBtn").onclick = searchSeriesInTmdb;
+$("seriesSearchInput").onkeydown = e => { if(e.key === "Enter"){ e.preventDefault(); searchSeriesInTmdb(); } };
+$("seriesResults").onchange = async () => { if($("seriesResults").value) await populateSeriesFromTmdbDetails(await tmdbRequest(`/tv/${$("seriesResults").value}`), 1); };
+$("seriesSeasonSelect").onchange = renderSeasonEpisodesAdmin;
+
+$("movieSearchBtn").onclick = searchMovieInTmdb;
+$("movieSearchInput").onkeydown = e => { if(e.key === "Enter"){ e.preventDefault(); searchMovieInTmdb(); } };
+$("movieResults").onchange = async () => { if($("movieResults").value) await applyMovieFromTmdb(await tmdbRequest(`/movie/${$("movieResults").value}`)); };
+$("tmdbBtn").onclick = async () => {
+  const id = ($("tmdbId").value || $("seriesSelectedId").value || "").trim();
+  if(!id) return alert("Informe um ID TMDB primeiro.");
+  try{
+    if(isSeriesCategory($("movieCategory").value)) await populateSeriesFromTmdbDetails(await tmdbRequest(`/tv/${id}`), 1);
+    else await applyMovieFromTmdb(await tmdbRequest(`/movie/${id}`));
+  }catch(e){ alert("Erro ao buscar no TMDB: " + e.message); }
+};
+$("clearBtn").onclick = clearForm;
+
+async function saveSeriesEditsOnly(){
+  if(!canWriteAdminCatalog()) return alert("Apenas o administrador autenticado pode salvar alterações.");
+  const id = $("movieId").value || editing?.id;
+  if(!id) return alert("Selecione ou edite uma série salva para salvar alterações nos episódios.");
+  const target = movies.find(x => x.id === id);
+  if(!target) return alert("Série não encontrada na lista de títulos salvos.");
+  const sId = target.tmdbId || $("seriesSelectedId").value || target.id;
+  const eps = (seriesEpisodeStore || []).map(ep => ({
+    ...ep,
+    videoUrl: ep.videoUrl || (sId ? buildSeriesEpisodeEmbedUrl(sId, ep.seasonNumber || 1, ep.episodeNumber || 1) : "")
+  }));
+  const updated = { ...target, title: translateTitleToPortugueseSync($("movieName").value.trim() || target.title), description: $("movieDescription").value.trim() || target.description, episodes: eps, updatedAt: new Date().toISOString() };
+  if(localMode){ movies = movies.map(x => x.id === id ? updated : x); saveLocal(); }
+  else{ await updateDoc(doc(db, "movies", id), { title: updated.title, description: updated.description, episodes: updated.episodes, updatedAt: updated.updatedAt }); movies = movies.map(x => x.id === id ? updated : x); saveLocal(); }
+  editing = updated;
+  await notifyDiscordForPublishedRecord(updated, target);
+  alert("Alterações da série e dos episódios salvas!");
+  renderAdmin(); renderCatalog();
+}
+$("saveSeriesChangesBtn").onclick = saveSeriesEditsOnly;
+
+$("movieForm").onsubmit = async e => {
+  e.preventDefault();
+  if(!canWriteAdminCatalog()) return alert("Apenas o administrador autenticado pode publicar ou editar títulos.");
+  const category = $("movieCategory").value;
+  const isSeries = isSeriesCategory(category);
+  const rawName = $("movieName").value.trim();
+  const name = translateTitleToPortugueseSync(rawName);
+  const rawDesc = $("movieDescription").value.trim();
+  const description = getCuratedSynopsis(name, editing?.originalTitle || rawName, rawDesc);
+  const coverUrl = $("coverUrlInput").value.trim();
+  const backdropUrl = $("backdropUrlInput").value.trim();
+  const releaseDate = $("releaseDateInput").value.trim();
+  const tmdbId = ($("tmdbId").value || $("seriesSelectedId").value || "").trim();
+  let videoUrl = $("videoUrlInput").value.trim();
+  const trailerUrl = $("trailerUrlInput").value.trim();
+
+  if(!isSeries && !videoUrl && tmdbId){
+    videoUrl = buildMovieEmbedUrl(tmdbId);
   }
-  const name = $("profileNameInput").value.trim();
-  if(!name){ alert("Digite um nome para o perfil."); $("profileNameInput").focus(); return; }
-  const isKids = $("profileKidsCheckbox").checked || $("profileTypeSelect").value === "Kids";
-  const editId = $("editProfileId").value;
-  if(editId){
-    if(isProtectedDefaultProfile(editId)) return;
-    profiles = profiles.map(p => p.id === editId ? { ...p, name, avatar: selectedAvatar.emoji, bg: selectedAvatar.bg, isKids } : p);
+
+  const prevRecord = editing ? { ...editing } : null;
+  const isVipWindow = !isSeries && category !== "Kids" && isInVipEarlyWindow({
+    category,
+    releaseDate,
+    vipLaunchedAt: prevRecord?.vipLaunchedAt || (releaseDate && releaseDate >= VIP_LAUNCH_BASELINE_DATE ? releaseDate : getTodayStr()),
+    isVipRelease: category === "VIP" || prevRecord?.isVipRelease
+  });
+
+  const data = {
+    title: name,
+    description,
+    category: isVipWindow ? "VIP" : category,
+    isVipRelease: isVipWindow,
+    vipLaunchedAt: isVipWindow ? (prevRecord?.vipLaunchedAt || releaseDate || getTodayStr()) : "",
+    coverUrl,
+    backdropUrl,
+    releaseDate,
+    releaseYear: $("tmdbYear").value || (releaseDate ? releaseDate.slice(0, 4) : ""),
+    voteAverage: $("tmdbRating").value || "",
+    genres: $("tmdbGenres").value || "",
+    runtime: $("tmdbRuntime").value || "",
+    certification: $("tmdbCertification").value || "",
+    cast: $("tmdbCast").value || "",
+    directors: $("tmdbDirectors").value || "",
+    tmdbId,
+    videoUrl: isSeries ? "" : videoUrl,
+    trailerUrl: isSeries ? "" : trailerUrl,
+    updatedAt: new Date().toISOString()
+  };
+
+  if(isSeries){
+    data.episodes = (seriesEpisodeStore && seriesEpisodeStore.length)
+      ? seriesEpisodeStore.map(ep => ({
+          ...ep,
+          videoUrl: ep.videoUrl || (tmdbId ? buildSeriesEpisodeEmbedUrl(tmdbId, ep.seasonNumber || 1, ep.episodeNumber || 1) : "")
+        }))
+      : buildDefaultEpisodesForSeries(tmdbId || editing?.id || Date.now());
   }else{
-    profiles.push({ id: "p_" + Date.now(), name, avatar: selectedAvatar.emoji, bg: selectedAvatar.bg, isKids });
+    data.episodes = [];
   }
-  saveProfiles();
-  renderProfileGate(true, false);
+
+  let savedRecord = null;
+  if(localMode){
+    if(editing){
+      savedRecord = { ...editing, ...data };
+      movies = movies.map(x => x.id === editing.id ? savedRecord : x);
+    }else{
+      savedRecord = { id: (isSeries ? "s_" : "m_") + Date.now(), ...data, createdAt: new Date().toISOString() };
+      movies.unshift(savedRecord);
+    }
+    saveLocal();
+  }else if(editing){
+    await updateDoc(doc(db, "movies", editing.id), data);
+    savedRecord = { ...editing, ...data };
+    movies = movies.map(x => x.id === editing.id ? savedRecord : x);
+    saveLocal();
+  }else{
+    const ref = await addDoc(collection(db, "movies"), { ...data, createdAt: serverTimestamp() });
+    savedRecord = { id: ref.id, ...data, createdAt: new Date().toISOString() };
+    movies.unshift(savedRecord);
+    saveLocal();
+  }
+
+  if(savedRecord){
+    await notifyDiscordForPublishedRecord(savedRecord, prevRecord);
+  }
+
+  alert(editing ? "Título atualizado!" : "Título publicado!");
+  clearForm();
+  renderAdmin();
+  renderCatalog();
 };
 
-$("accountMenuBtn").onclick = () => openAuthModal(currentAccount ? "login" : "register");
-$("gateAccountBtn").onclick = () => openAuthModal(currentAccount ? "login" : "register");
-$("gateLogoutAccountBtn").onclick = logoutAccount;
-$("closeAuthModalBtn").onclick = closeAuthModal;
-$("tabRegisterBtn").onclick = () => switchAuthTab("register");
-$("tabLoginBtn").onclick = () => switchAuthTab("login");
-$("tabRecoverBtn").onclick = () => switchAuthTab("recover");
-$("registerAccountForm").onsubmit = handleRegisterAccount;
-$("loginAccountForm").onsubmit = handleLoginAccount;
-$("recoverAccountForm").onsubmit = handleRecoverAccount;
+async function loadInitial(){
+  const rawStored = readLocal().map(normalizeItemSchedule).filter(x => !isBlockedRepeatedTitle(x));
+  const hadCache = restoreCatalogCache();
+  const cfg = readDiscordConfig();
 
-loadProfiles();
-activeProfile = profiles[0] || DEFAULT_PROFILES[0];
-$("headerProfileAvatar").textContent = activeProfile.avatar || "🎬";
-$("headerProfileAvatar").style.background = activeProfile.bg || AVATAR_PRESETS[0].bg;
-$("headerProfileName").textContent = activeProfile.name + (activeProfile.isKids ? " (Kids)" : "");
+  if(!localMode){
+    try{
+      const snap = await getDocs(collection(db, "movies"));
+      const cloudItems = [];
+      snap.forEach(d => {
+        const item = normalizeItemSchedule({ id: d.id, ...d.data() });
+        if(!isBlockedRepeatedTitle(item)) cloudItems.push(item);
+      });
+      const mergedMap = new Map();
+      for(const loc of rawStored){
+        if(loc && loc.id && !String(loc.id).startsWith("tmdb_")) mergedMap.set(loc.id, loc);
+      }
+      for(const cl of cloudItems){
+        if(cl && cl.id && !String(cl.id).startsWith("tmdb_")) mergedMap.set(cl.id, cl);
+      }
+      movies = [...mergedMap.values()];
+      saveLocal();
+    }catch(e){ movies = rawStored; }
+  }else{
+    movies = rawStored;
+    saveLocal();
+  }
 
-restoreCatalogCache();
-subscribeMovies();
-syncDiscordSettingsUi();
-scheduleEpisodeSyncLoop();
-show("home");
-renderCatalog();
+  await restorePersistentAccountSession();
+  loadProfiles();
+  if(currentAccount){
+    activeProfile = profiles[0] || null;
+    if(activeProfile){
+      $("headerProfileAvatar").textContent = activeProfile.avatar || "🎬";
+      $("headerProfileAvatar").style.background = activeProfile.bg || AVATAR_PRESETS[0].bg;
+      $("headerProfileName").textContent = activeProfile.name + (activeProfile.isKids ? " (Kids)" : "");
+    }
+  }else{
+    activeProfile = profiles.find(p => p.id === "p_bryan") || profiles[0] || DEFAULT_PROFILES[0];
+    if(activeProfile){
+      $("headerProfileAvatar").textContent = activeProfile.avatar || "🎬";
+      $("headerProfileAvatar").style.background = activeProfile.bg || AVATAR_PRESETS[0].bg;
+      $("headerProfileName").textContent = activeProfile.name + (activeProfile.isKids ? " (Kids)" : "");
+    }
+  }
 
-if(isSmartTvDevice()){
-  setTvPanelOpen(true);
+  if(!cfg.autoSync){
+    tmdbCatalogMovies = [];
+    tmdbCatalogSeries = [];
+    tmdbAutoUpcoming = [];
+    normalMoviesLoaded = false;
+    normalSeriesLoaded = false;
+    upcomingCatalogLoaded = false;
+  }
+
+  applyVipAndAdState();
+  syncDiscordSettingsUi();
+  renderCatalog();
+  if(activePage === "admin") renderAdmin();
+
+  const route = parseInitialRoute();
+  if(route){
+    if(activeProfile) await resolveRoute(route);
+    else pendingRoute = route;
+  }
+
+  if(!hadCache){
+    await Promise.all([
+      loadTmdbHome(),
+      activeProfile?.isKids
+        ? loadKidsTmdbCatalog()
+        : (cfg.autoSync
+            ? Promise.all([
+                cfg.autoSyncMovies ? loadNormalTmdbMovies() : Promise.resolve(),
+                cfg.autoSyncMovies ? loadUpcomingTmdbMovies() : Promise.resolve(),
+                cfg.autoSyncSeries ? loadNormalTmdbSeries() : Promise.resolve()
+              ])
+            : Promise.resolve())
+    ]);
+  }else{
+    loadTmdbHome(true);
+    if(activeProfile?.isKids){
+      loadKidsTmdbCatalog(true);
+    }else if(cfg.autoSync){
+      if(cfg.autoSyncMovies){
+        loadNormalTmdbMovies(true);
+        loadUpcomingTmdbMovies(true);
+      }
+      if(cfg.autoSyncSeries){
+        loadNormalTmdbSeries(true);
+      }
+    }
+  }
+
+  renderCatalog();
+  if(activePage === "admin") renderAdmin();
+
+  if(isSmartTvDevice()){
+    setTvPanelOpen(true);
+  }
 }
 
-(async () => {
-  await restorePersistentAccountSession();
-  startVipAndAccountListeners();
-
-  const initialRoute = parseInitialRoute();
-  if(initialRoute){
-    const handled = await resolveRoute(initialRoute);
-    if(handled) return;
-  }
-
-  const cfg = readDiscordConfig();
-  await Promise.all([
-    loadTmdbHome(false),
-    cfg.autoSync && cfg.autoSyncMovies ? Promise.all([loadNormalTmdbMovies(false), loadUpcomingTmdbMovies(false)]) : Promise.resolve(),
-    cfg.autoSync && cfg.autoSyncSeries ? loadNormalTmdbSeries(false) : Promise.resolve(),
-    activeProfile?.isKids ? loadKidsTmdbCatalog(false) : Promise.resolve()
-  ]);
-
-  if(activePage === "home") renderCatalog();
-
-  if(cfg.autoSync){
-    setTimeout(() => runAutoCatalogCycle(false), 300);
-  }
-})();
-
 if(!localMode && auth){
-  onAuthStateChanged(auth, async u => {
+  onAuthStateChanged(auth, u => {
     user = u;
-    if(u && String(u.email || "").toLowerCase() !== String(ADMIN_EMAIL).toLowerCase()){
-      await signOut(auth);
-      user = null;
-    }
+    startVipAndAccountListeners();
     if(activePage === "admin") renderAdmin();
   });
 }
+
+loadInitial().then(() => {
+  scheduleEpisodeSyncLoop();
+  if(readDiscordConfig().autoSync){
+    setTimeout(() => runAutoCatalogCycle(false), 1800);
+  }
+});
 </script>
 </body>
 </html>
